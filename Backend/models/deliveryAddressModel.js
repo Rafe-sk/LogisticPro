@@ -26,7 +26,8 @@ const deliveryAddressSchema = mongoose.Schema({
         required: true,
     },
     pincode: {
-        type: Number,
+        type: String,
+        match: /^[0-9]{6}$/,
         required: true,
     },
     state: {
@@ -47,6 +48,8 @@ const deliveryAddressSchema = mongoose.Schema({
         default: false
     }
 }, { timestamps: true });
+
+deliveryAddressSchema.index({ orderID: 1 });
 
 const deliveryAddressModel = mongoose.model('deliveryAddress', deliveryAddressSchema);
 

@@ -1,65 +1,24 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose'
+
+export const parcelTypes = ['document', 'Box', 'Suitcase', 'Backpack', 'Other']
+
+const measurement = {
+    type: Number,
+    min: [Number.MIN_VALUE, 'Measurement must be positive'],
+    max: 10000,
+    required() { return this.parcelType !== 'document' }
+}
 
 const parcelSchema = new mongoose.Schema({
-    orderID:{
-        type:String,
-        required: true,
-    },
-    parcelType: {
-        type: String,
-        enum: ['document', 'Box', 'Suitcase', 'Backpack', 'Other'],
-        required: true
-    },
-    weight: {
-        type: Number,
-        required: true, // Make weight required for all package types
-        message: 'Weight is required.'
-    },
-    length: {
-        type: Number,
-        required: function() {
-            // Only required for 'Box/Cartoon', 'Suitcase/Luggage', 'Backpack/Handbag', or 'Other'
-            return ['Box/Cartoon', 'Suitcase/Luggage', 'Backpack/Handbag', 'Other'].includes(this.parcelType);
-        },
-        message: 'Length is required for Box/Cartoon, Suitcase/Luggage, Backpack/Handbag, or Other.'
-    },
-    breadth: {
-        type: Number,
-        required: function() {
-            // Only required for 'Box/Cartoon', 'Suitcase/Luggage', 'Backpack/Handbag', or 'Other'
-            return ['Box/Cartoon', 'Suitcase/Luggage', 'Backpack/Handbag', 'Other'].includes(this.parcelType);
-        },
-        message: 'Breadth is required for Box/Cartoon, Suitcase/Luggage, Backpack/Handbag, or Other.'
-    },
-    height: {
-        type: Number,
-        required: function() {
-            // Only required for 'Box/Cartoon', 'Suitcase/Luggage', 'Backpack/Handbag', or 'Other'
-            return ['Box/Cartoon', 'Suitcase/Luggage', 'Backpack/Handbag', 'Other'].includes(this.parcelType);
-        },
-        message: 'Height is required for Box/Cartoon, Suitcase/Luggage, Backpack/Handbag, or Other.'
-    },
-    fragile: {
-        type: Boolean,
-        default: false
-    },
-    description: {
-        type: String
-    }
-});
+    orderID: { type: String, required: true },
+    parcelType: { type: String, enum: parcelTypes, required: true },
+    weight: { ...measurement, required: true },
+    length: measurement,
+    breadth: measurement,
+    height: measurement,
+    fragile: { type: Boolean, default: false },
+    description: { type: String, maxlength: 500 }
+})
 
-// Pre-save hook to adjust field values if necessary
-parcelSchema.pre('save', function(next) {
-    if (this.parcelType === 'document') {
-        this.length = undefined;
-        this.breadth = undefined;
-        this.height = undefined;
-    } else if (['Box/Cartoon', 'Suitcase/Luggage', 'Backpack/Handbag', 'Other'].includes(this.parcelType)) {
-        this.weight = this.weight; // Make sure weight stays in place
-    }
-
-    next();
-});
-
-const parcelModel = mongoose.model('parcel', parcelSchema);
-export default parcelModel;
+parcelSchema.index({ orderID: 1, _id: 1 })
+export default mongoose.model('parcel', parcelSchema)

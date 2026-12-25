@@ -1,19 +1,19 @@
-import { gql } from 'graphql-tag';
-
-const typeDefs = gql`
+const typeDefs = `
     type User {
-        name: String!
+        name: String
         email: String!
-        phone: String!
-        address: String!
-        city: String!
-        pincode: String!
-        state: String!
+        phone: String
+        address: String
+        city: String
+        pincode: String
+        state: String
     }
 
     type Order {
         userid: String!
         orderID: String!
+        status: String!
+        trackingReference: String
     }
 
     type OrderDetail {
@@ -21,6 +21,11 @@ const typeDefs = gql`
         date: String!
         status: String!
         totalAmount: Float!
+        amountMinor: Int
+        paymentStatus: String
+        trackingReference: String
+        canCancel: Boolean!
+        nextStep: String
     }
 
     enum ParcelType {
@@ -46,16 +51,17 @@ const typeDefs = gql`
     type Payment {
         orderID: String!
         price: Float!
+        amountMinor: Int
+        currency: String
         paymentMethod: String!
         paymentStatus: String!
         date: String!
     }
 
     type Query {
-        getUser: [User]
         getUserByEmail(email: String!): User
-        getOrder(userid: String!): Order
-        getOrdersByUser(userid: String!): [OrderDetail]
+        getOrder(userid: String!, orderID: String!): Order
+        getOrdersByUser(userid: String!, limit: Int! = 100, offset: Int! = 0): [OrderDetail]
         getParcel(orderID: String!): Parcel
         getPayment(orderID: String!): Payment
     }

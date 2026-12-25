@@ -1,134 +1,117 @@
-import pickupAddressModel from "../models/pickupAddressModel.js";
-import deliveryAddressModel from "../models/deliveryAddressModel.js";
+import { createHash } from 'node:crypto'
+import Pickup from '../models/pickupAddressModel.js'
+import Delivery from '../models/deliveryAddressModel.js'
+import Order from '../models/orderModel.js'
+import SavedAddress from '../models/savedAddressModel.js'
+import { HttpError } from '../services/http.js'
+import { booleanValue, contactNumber, fields, objectId, oneOf, pagination, postalCode, text } from '../services/validation.js'
+import { ownedOrder } from '../services/orders.js'
+import { checkRevision, customerOrder, mutable, saveStage } from '../services/booking.js'
 
-const createPickupAddress = async (req, res) => {
-    const pickupAddress = req.body;
-    try {
-        await pickupAddressModel.create(pickupAddress);
-        res.status(201).send({ message: "Pickup Address created successfully" });
+const common = ['address', 'landmark', 'contact', 'city', 'pincode', 'state', 'addressType']
+const allowed = {
+    pickup: [...common, 'senderName'],
+    delivery: [...common, 'recipientName', 'deliveryInstructions']
+}
+const types = { pickup: ['home', 'office', 'warehouse'], delivery: ['home', 'office'] }
+
+function validateAddress(input, kind) {
+    fields(input, allowed[kind])
+    const data = {}
+    for (const key of allowed[kind]) {
+        const value = input[key]
+        if (key === 'pincode') data[key] = postalCode(value)
+        else if (key === 'contact') data[key] = contactNumber(value)
+        else if (key === 'addressType') data[key] = oneOf(value ?? 'home', types[kind], 'address type')
+        else {
+            const optional = !['address', 'city', 'state'].includes(key)
+            data[key] = text(optional ? value ?? '' : value, key, {
+                max: ['address', 'deliveryInstructions'].includes(key) ? 500 : 120, optional
+            })
+        }
     }
-    catch (err) {
-        console.log(err);
-        return res.status(500).json({ message: "Some problem", error: err.message });
+    return data
+}
+
+const fingerprint = (address) => createHash('sha256').update(JSON.stringify(address)).digest('hex')
+const bookEntry = ({ _id, kind, address }) => ({ addressId: String(_id), kind, address })
+
+async function remember(userid, kind, address) {
+    const filter = { userid, kind, fingerprint: fingerprint(address) }
+    try {
+        const now = new Date()
+        await SavedAddress.updateOne(filter, { $setOnInsert: { address, createdAt: now, updatedAt: now } },
+            { upsert: true, runValidators: true, timestamps: false })
+    } catch (error) {
+        if (error.code !== 11000 || !await SavedAddress.exists(filter)) throw error
     }
 }
 
-const createDeliveryAddress = async (req, res) => {
-    const deliveryAddress = req.body;
-    try {
-        await deliveryAddressModel.create(deliveryAddress);
-        res.status(201).send({ message: "Delivery Address created successfully" });
+export async function listSavedAddresses(req, res) {
+    const { kind, ...page } = fields(req.query, ['kind', 'limit', 'offset'])
+    oneOf(kind, ['pickup', 'delivery'], 'address kind')
+    const { limit, offset } = pagination(page)
+    const entries = await SavedAddress.find({ userid: req.principal.userid, kind }).sort({ updatedAt: -1, _id: -1 })
+        .skip(offset).limit(limit)
+    res.json(entries.map(bookEntry))
+}
+
+export async function editSavedAddress(req, res) {
+    const { addressId, address } = fields(req.body, ['addressId', 'address'])
+    const filter = { _id: objectId(addressId, 'saved address ID'), userid: req.principal.userid }
+    const entry = await SavedAddress.findOne(filter)
+    if (!entry) throw new HttpError(404, 'Saved address not found')
+    const snapshot = validateAddress(address, entry.kind)
+    const updated = await SavedAddress.findOneAndUpdate(filter, { $set: { address: snapshot, fingerprint: fingerprint(snapshot) } },
+        { returnDocument: 'after', runValidators: true })
+    if (!updated) throw new HttpError(404, 'Saved address not found')
+    res.json(bookEntry(updated))
+}
+
+function addressHandlers(kind, Legacy) {
+    async function findByAddressId(principal, addressId) {
+        const order = await Order.findOne({ _id: objectId(addressId, 'address ID'), userid: principal.userid })
+        if (!order?.[kind]) throw new HttpError(404, 'Address not found')
+        return order
     }
-    catch (err) {
-        console.log(err);
-        return res.status(500).json({ message: "Some problem", error: err.message });
+    return {
+        create: async (req, res) => {
+            const { orderID, revision, saveAddress, ...address } = fields(req.body, ['orderID', 'revision', 'saveAddress', ...allowed[kind]])
+            if (saveAddress !== undefined) booleanValue(saveAddress, 'save address flag')
+            const data = validateAddress(address, kind)
+            const order = await saveStage(req.principal, orderID, kind, data, revision)
+            // The optional, independently idempotent book write cannot change this shipment snapshot.
+            if (saveAddress) await remember(req.principal.userid, kind, data)
+            res.status(201).json({ order: customerOrder(order) })
+        },
+        get: async (req, res) => {
+            const order = await ownedOrder(req.principal, fields(req.query, ['orderID']).orderID)
+            const address = order.workflowVersion ? order[kind] : await Legacy.findOne({ orderID: order.orderID })
+            if (!address) throw new HttpError(404, 'Address not found')
+            res.json(order.workflowVersion ? { ...address.toObject(), _id: order._id, orderID: order.orderID } : address)
+        },
+        update: async (req, res) => {
+            const { addressId, revision, ...data } = fields(req.body, ['addressId', 'revision', ...allowed[kind]])
+            if (!Object.keys(data).length) throw new HttpError(400, 'Provide address fields to update')
+            const order = await findByAddressId(req.principal, addressId)
+            const address = validateAddress({ ...order[kind].toObject(), ...data }, kind)
+            const updated = await saveStage(req.principal, order.orderID, kind, address, revision ?? order.revision)
+            res.json({ address: { ...updated[kind].toObject(), _id: updated._id } })
+        },
+        remove: async (req, res) => {
+            const { addressId, revision } = fields(req.body, ['addressId', 'revision'])
+            if (revision !== undefined) checkRevision(revision)
+            const order = await findByAddressId(req.principal, addressId)
+            if (!mutable(order)) throw new HttpError(409, 'Only active drafts can be edited')
+            const updated = await Order.findOneAndUpdate(
+                { _id: order._id, userid: req.principal.userid, status: 'draft', revision: revision ?? order.revision },
+                { $unset: { [kind]: '' }, $inc: { revision: 1 } }, { runValidators: true }
+            )
+            if (!updated) throw new HttpError(409, 'This draft changed. Reload before removing an address.')
+            res.json({ message: 'Address removed from draft' })
+        }
     }
 }
 
-const getPickupAddress = async (req, res) => {
-    try {
-        const orderID = req.body.orderID;
-        console.log(req.body);
-        const pickupAddress = await pickupAddressModel.findOne({ orderID: orderID });
-        res.status(200).json(pickupAddress);
-    }
-    catch (err) {
-        console.log(err);
-        return res.status(500).json({ message: "Some problem", error: err.message });
-    }
-}
-
-const getDeliveryAddress = async (req, res) => {
-    try {
-        const orderID = req.body.orderID;
-        console.log(req.body);
-        const deliveryAddress = await deliveryAddressModel.findOne({ orderID: orderID });
-        res.status(200).json(deliveryAddress);
-    }
-    catch (err) {
-        console.log(err);
-        return res.status(500).json({ message: "Some problem", error: err.message });
-    }
-}
-
-const updatePickupAddress = async (req, res) => {
-    try {
-        const { addressId, ...updateData } = req.body;
-        if (!addressId) {
-            return res.status(400).json({ message: "Address ID is required" });
-        }
-        const updated = await pickupAddressModel.findByIdAndUpdate(
-            addressId,
-            { $set: updateData },
-            { new: true }
-        );
-        if (!updated) {
-            return res.status(404).json({ message: "Pickup address not found" });
-        }
-        res.status(200).json({ message: "Pickup address updated successfully", address: updated });
-    }
-    catch (err) {
-        console.log(err);
-        return res.status(500).json({ message: "Some problem" });
-    }
-}
-
-const deletePickupAddress = async (req, res) => {
-    try {
-        const addressId = req.body.addressId;
-        if (!addressId) {
-            return res.status(400).json({ message: "Address ID is required" });
-        }
-        const deleted = await pickupAddressModel.findByIdAndDelete(addressId);
-        if (!deleted) {
-            return res.status(404).json({ message: "Pickup address not found" });
-        }
-        res.status(200).json({ message: "Pickup address deleted successfully" });
-    }
-    catch (err) {
-        console.log(err);
-        return res.status(500).json({ message: "Some problem" });
-    }
-}
-
-const updateDeliveryAddress = async (req, res) => {
-    try {
-        const { addressId, ...updateData } = req.body;
-        if (!addressId) {
-            return res.status(400).json({ message: "Address ID is required" });
-        }
-        const updated = await deliveryAddressModel.findByIdAndUpdate(
-            addressId,
-            { $set: updateData },
-            { new: true }
-        );
-        if (!updated) {
-            return res.status(404).json({ message: "Delivery address not found" });
-        }
-        res.status(200).json({ message: "Delivery address updated successfully", address: updated });
-    }
-    catch (err) {
-        console.log(err);
-        return res.status(500).json({ message: "Some problem" });
-    }
-}
-
-const deleteDeliveryAddress = async (req, res) => {
-    try {
-        const addressId = req.body.addressId;
-        if (!addressId) {
-            return res.status(400).json({ message: "Address ID is required" });
-        }
-        const deleted = await deliveryAddressModel.findByIdAndDelete(addressId);
-        if (!deleted) {
-            return res.status(404).json({ message: "Delivery address not found" });
-        }
-        res.status(200).json({ message: "Delivery address deleted successfully" });
-    }
-    catch (err) {
-        console.log(err);
-        return res.status(500).json({ message: "Some problem" });
-    }
-}
-
-export { createPickupAddress, createDeliveryAddress, getPickupAddress, getDeliveryAddress, updatePickupAddress, deletePickupAddress, updateDeliveryAddress, deleteDeliveryAddress };
+export const pickup = addressHandlers('pickup', Pickup)
+export const delivery = addressHandlers('delivery', Delivery)

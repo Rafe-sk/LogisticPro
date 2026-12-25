@@ -1,23 +1,19 @@
 // Cypress E2E: Order cancellation
-const TEST_PASSWORD = 'Test@1234'
+const TEST_PASSWORD = `Test-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
 describe('Order Cancellation', () => {
-  const TEST_EMAIL = `cypress_cancel_${Date.now()}@mailtest.com`
-
-  before(() => {
-    cy.task('deleteUserByEmail', TEST_EMAIL)
-  })
+  const TEST_EMAIL = `cypress_cancel_${crypto.randomUUID()}@example.test`
 
   it('creates an order then cancels it from Orders page', () => {
     // Register + profile
     cy.visit('/register')
     cy.get("input[name='email']").type(TEST_EMAIL)
-    cy.get("input[name='password']").type(TEST_PASSWORD)
+    cy.get("input[name='password']").type(TEST_PASSWORD, { log: false })
     cy.get('#register-btn').click()
+    cy.get("input[name='name']").type('Cancellation customer')
+    cy.get("input[name='phone']").type('9001110000')
     cy.get('#profile-submit').click()
-
-    // Ensure we're on home page and click Create Order (robust selector + wait)
-    cy.visit('/home')
+    cy.url().should('include', '/home')
     cy.get('#hero-create-order', { timeout: 10000 }).should('be.visible').click()
     cy.get('#pickup-contact').type('9001110001')
     cy.get('#pickup-address').type('Cancel St 1')
@@ -38,43 +34,18 @@ describe('Order Cancellation', () => {
 
     // On payment, submit to place order
     cy.get('#submit-payment-btn').click()
-    cy.contains('Order Placed!').should('be.visible')
-
-    // After order placement, obtain current user's userid from stored token
-    cy.window().then((win) => {
-      const token = win.localStorage.getItem('lp_token')
-      expect(token).to.exist
-      const payload = JSON.parse(atob(token.split('.')[1]))
-      const userid = payload.userid
-
-      // Query backend GraphQL to fetch the user's orders and get the latest orderId
-      const query = `query GetOrders($userid: String!) { getOrdersByUser(userid: $userid) { orderId } }`
-      cy.request({
-        method: 'POST',
-        url: 'http://localhost:8000/graphql',
-        body: { query, variables: { userid } },
-        headers: { 'Content-Type': 'application/json' }
-      }).then((resp) => {
-        const orders = resp.body.data.getOrdersByUser || []
-        expect(orders.length).to.be.greaterThan(0)
-        const orderId = orders[0].orderId
-
-        // Open profile -> orders and click the specific order by its id
-        cy.visit('/profile')
-        cy.contains('button', 'Orders').should('be.visible').click()
-        cy.contains(orderId).should('be.visible').click()
-
-        // Stub confirm and click cancel button by visible text (handles CSS modules)
-        cy.on('window:confirm', () => true)
-        cy.contains('button', /Cancel Order|Cancelling\.{3}/, { timeout: 10000 }).should('be.visible').click()
-
-        // Verify cancellation
-        cy.contains(/cancelled|Cancelled/i).should('exist')
-      })
+    cy.get('#booking-confirmed').should('be.visible')
+    cy.contains('a', /^TRK[a-f0-9]{32}$/).invoke('text').then((reference) => {
+      cy.get('#profile-orders-tab').click()
+      cy.contains('a', reference).click()
+      cy.contains('button', /^Cancel order$/).click()
+      cy.get('dialog[open]').contains('button', /^Cancel shipment$/).click()
+      cy.contains('span', /^Cancelled$/).should('be.visible')
+      cy.reload()
+      cy.contains('span', /^Cancelled$/).should('be.visible')
+      cy.contains('span', /^Payment voided$/).should('be.visible')
+      cy.contains('button', /^Cancel order$/).should('not.exist')
     })
   })
 
-  after(() => {
-    cy.task('deleteUserByEmail', TEST_EMAIL)
-  })
 })

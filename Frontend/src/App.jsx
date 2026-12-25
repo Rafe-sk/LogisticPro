@@ -1,56 +1,47 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom"
-import Login from "./pages/Login.jsx"
-import Register from "./pages/Register.jsx"
-import Home from "./pages/Home.jsx"
-import ProfileSetup from "./pages/ProfileSetup.jsx"
-import Profile from "./pages/Profile.jsx"
-import Navigation from "./components/Navigation.jsx"
-import Pickup from "./pages/Pickup.jsx"
-import Delivery from "./pages/Delivery.jsx"
-import CreateParcel from "./pages/CreateParcel.jsx"
-import Payment from "./pages/Payment.jsx"
-import Orders from "./pages/Orders.jsx"
-import TrackingResults from "./pages/TrackingResults.jsx"
-import ForgotPassword from "./pages/ForgotPassword.jsx"
-import ResetPassword from "./pages/ResetPassword.jsx"
+import { useEffect } from 'react'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { restoreSession } from './auth.js'
+import ProtectedRoute from './components/ProtectedRoute.jsx'
+import PublicLayout from './components/Navigation.jsx'
+import Workspace from './components/Workspace.jsx'
+import BookingStep from './components/BookingStep.jsx'
+import { ButtonLink, Empty } from './components/UI.jsx'
+import ui from './components/UI.module.css'
+import { ForgotPassword, Login, ProfileSetup, Register, ResetPassword } from './pages/AuthPages.jsx'
+import { Pickup, Delivery, Parcel, Payment } from './pages/BookingPages.jsx'
+import { Addresses, Dashboard, Orders, Profile } from './pages/CustomerPages.jsx'
+import AgentDashboard from './pages/AgentDashboard.jsx'
+import OrderDetails from './pages/OrderDetails.jsx'
+import Home from './pages/Home.jsx'
+import TrackingResults from './pages/TrackingResults.jsx'
 
-// Layout wrapper: renders navbar above any page
-function WithNav({ children }) {
-  return (
-    <>
-      <Navigation />
-      {children}
-    </>
-  )
+export default function App() {
+  useEffect(() => { void restoreSession() }, [])
+  return <BrowserRouter><Routes>
+    <Route element={<PublicLayout />}>
+      <Route path="/" element={<Home />} />
+      <Route path="/home" element={<Home />} />
+      <Route path="/tracking" element={<TrackingResults />} />
+      <Route path="*" element={<main id="main-content" tabIndex={-1} className={ui.narrow}><Empty heading="h1" title="Page not found" action={<ButtonLink to="/">Back to home</ButtonLink>} /></main>} />
+    </Route>
+    <Route path="/login" element={<Login />} />
+    <Route path="/register" element={<Register />} />
+    <Route path="/forgot-password" element={<ForgotPassword />} />
+    <Route path="/reset-password" element={<ResetPassword />} />
+    <Route element={<ProtectedRoute />}>
+      <Route path="/profileSetup" element={<ProfileSetup />} />
+      <Route element={<Workspace />}>
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/orders" element={<Orders />} />
+        <Route path="/orders/:orderID" element={<OrderDetails />} />
+        <Route path="/addresses" element={<Addresses />} />
+        <Route path="/agent" element={<AgentDashboard />} />
+        <Route path="/pickup" element={<BookingStep step="pickup" component={Pickup} />} />
+        <Route path="/delivery" element={<BookingStep step="delivery" component={Delivery} />} />
+        <Route path="/parcel" element={<BookingStep step="parcel" component={Parcel} />} />
+        <Route path="/payment" element={<BookingStep step="payment" component={Payment} />} />
+      </Route>
+    </Route>
+  </Routes></BrowserRouter>
 }
-
-function App() {
-  return (
-    <BrowserRouter>
-      <Routes>
-        {/* ── Public routes (no auth required) ─────────────────────── */}
-        {/* Landing/Home is now the default route */}
-        <Route path="/"           element={<WithNav><Home /></WithNav>} />
-        <Route path="/home"       element={<WithNav><Home /></WithNav>} />
-        <Route path="/login"      element={<Login />} />
-        <Route path="/register"   element={<Register />} />
-        <Route path="/profileSetup" element={<ProfileSetup />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/reset-password" element={<ResetPassword />} />
-
-        {/* ── Protected routes (require login) ─────────────────────── */}
-        <Route path="/profile"    element={<WithNav><Profile /></WithNav>} />
-        <Route path="/orders"     element={<WithNav><Orders /></WithNav>} />
-
-        {/* 4-step order wizard */}
-        <Route path="/pickup"     element={<WithNav><Pickup /></WithNav>} />
-        <Route path="/delivery"   element={<WithNav><Delivery /></WithNav>} />
-        <Route path="/parcel"     element={<WithNav><CreateParcel /></WithNav>} />
-        <Route path="/payment"    element={<WithNav><Payment /></WithNav>} />
-        <Route path="/tracking"   element={<WithNav><TrackingResults /></WithNav>} />
-      </Routes>
-    </BrowserRouter>
-  )
-}
-
-export default App

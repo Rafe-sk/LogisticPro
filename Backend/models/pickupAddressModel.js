@@ -26,7 +26,8 @@ const pickupAddressSchema = mongoose.Schema({
         required: true,
     },
     pincode: {
-        type: Number,
+        type: String,
+        match: /^[0-9]{6}$/,
         required: true,
     },
     state: {
@@ -43,6 +44,8 @@ const pickupAddressSchema = mongoose.Schema({
         default: false
     }
 }, { timestamps: true });
+
+pickupAddressSchema.index({ orderID: 1 });
 
 const pickupAddressModel = mongoose.model('pickupAddress', pickupAddressSchema);
 

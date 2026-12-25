@@ -4,3 +4,39 @@ dist/
 node_modules/
 .DS_Store
 *.log
+
+# Local configuration and recovery messages
+.env
+.env.*
+!.env.example
+.test-mailbox/
+
+# Test output and workspace tooling
+coverage/
+.nyc_output/
+.cypress/
+.cache/
+.vercel/
+**/cypress/screenshots/
+**/cypress/videos/
+**/cypress/downloads/
+test-results/
+surefire-reports/
+*.jtl
+jmeter/results/
+jmeter/reports/
+tmp/
+temp/
+*.tmp
+*.swp
+
+# Local credentials
+.npmrc
+.aws/
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+service-account*.json
+credentials*.json

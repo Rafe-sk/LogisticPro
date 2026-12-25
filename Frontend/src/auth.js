@@ -1,83 +1,78 @@
-/**
- * auth.js  —  Lightweight JWT-based auth helper (replaces Firebase)
- *
- * Token payload stored in localStorage under "lp_token".
- * The backend signs it as:  { userid, email, name }
- */
+import { useSyncExternalStore } from 'react'
 
-const API = 'http://localhost:8000/user';
-const TOKEN_KEY = 'lp_token';
+let session = { status: 'loading', user: null }
+let expiryTimer
+let generation = 0
+const listeners = new Set()
 
-// ─── Token helpers ────────────────────────────────────────────────────────────
-
-export function getToken() {
-    return localStorage.getItem(TOKEN_KEY);
+function subscribe(listener) {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
 }
 
-export function setToken(token) {
-    localStorage.setItem(TOKEN_KEY, token);
+function snapshot() {
+    return session
 }
 
-export function removeToken() {
-    localStorage.removeItem(TOKEN_KEY);
+function setSession(data, status = data ? 'authenticated' : 'anonymous') {
+    generation += 1
+    clearTimeout(expiryTimer)
+    session = { status, user: data?.user ?? null }
+    if (data) expiryTimer = setTimeout(() => setSession(null), Math.max(0, Date.parse(data.expiresAt) - Date.now()))
+    for (const listener of listeners) listener()
 }
 
-/** Decode the JWT payload (no signature verification — client-side only). */
-export function getUser() {
-    const token = getToken();
-    if (!token) return null;
+export function useAuth() {
+    return useSyncExternalStore(subscribe, snapshot)
+}
+
+export async function apiFetch(path, options) {
+    const version = generation
+    const response = await fetch(`/api${path}`, { ...options, credentials: 'same-origin' })
+    if (response.status === 401 && version === generation &&
+        !['/user/login', '/user/register'].includes(path)) setSession(null)
+    return response
+}
+
+export async function restoreSession() {
+    const version = generation
     try {
-        const payload = JSON.parse(atob(token.split('.')[1]));
-        // Check expiry
-        if (payload.exp && Date.now() / 1000 > payload.exp) {
-            removeToken();
-            return null;
-        }
-        return payload;          // { userid, email, name, iat, exp }
+        localStorage.removeItem('lp_token')
     } catch {
-        return null;
+        // Browser storage can be disabled.
+    }
+    try {
+        const response = await apiFetch('/user/session')
+        if (response.status === 401) return
+        if (!response.ok) throw new Error('Session could not be restored')
+        const data = await response.json()
+        if (version === generation) setSession(data)
+    } catch {
+        if (version === generation) setSession(null, 'unavailable')
     }
 }
 
-export function isLoggedIn() {
-    return getUser() !== null;
-}
-
-// ─── Auth API calls ───────────────────────────────────────────────────────────
-
-/**
- * Register a new user (email + password).
- * Returns { token } on success, or throws with an error message.
- */
-export async function registerWithEmailAndPassword(email, password) {
-    const res = await fetch(`${API}/register`, {
+async function authenticate(path, email, password) {
+    const response = await apiFetch(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Registration failed');
-    setToken(data.token);
-    return data;
+        body: JSON.stringify({ email, password })
+    })
+    const data = await response.json()
+    if (!response.ok) throw new Error(data.message || 'Authentication failed')
+    setSession(data)
+    return data
 }
 
-/**
- * Login with email + password.
- * Returns { token } on success, or throws with an error message.
- */
-export async function loginWithEmailAndPassword(email, password) {
-    const res = await fetch(`${API}/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Login failed');
-    setToken(data.token);
-    return data;
+export const registerWithEmailAndPassword = (email, password) => authenticate('/user/register', email, password)
+export const loginWithEmailAndPassword = (email, password) => authenticate('/user/login', email, password)
+
+export async function logOut() {
+    const response = await apiFetch('/user/logout', { method: 'POST' })
+    if (!response.ok) throw new Error('Sign out failed. Try again.')
+    setSession(null)
 }
 
-/** Log out — clear the stored token. */
-export function logOut() {
-    removeToken();
+export function endRecoveredSession() {
+    setSession(null)
 }

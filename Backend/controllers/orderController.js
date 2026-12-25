@@ -1,75 +1,61 @@
-import orderModel from '../models/orderModel.js';
-import userModel from '../models/userModel.js';
+import Order from '../models/orderModel.js'
+import Payment from '../models/paymentModel.js'
+import Parcel from '../models/parcelModel.js'
+import Pickup from '../models/pickupAddressModel.js'
+import Delivery from '../models/deliveryAddressModel.js'
+import { HttpError } from '../services/http.js'
+import { fields, orderReference, pagination } from '../services/validation.js'
+import { ownedOrder } from '../services/orders.js'
+import { cancelBooking, customerOrder, openBooking, quoteBooking } from '../services/booking.js'
 
-
-const createOrder = async ( req,res) => {
-
-    const order = req.body;
-    try{
-        await orderModel.create(order);
-        res.status(201).send({message: "Order created successfully"});
-    }
-    catch(err){
-        console.log(err);
-        return res.status(500).json({message: "Some problem", error: err.message});
-    }
+export async function createOrder(req, res) {
+    const { requestId } = fields(req.body, ['requestId'])
+    const { order, created } = await openBooking(req.principal, requestId)
+    res.status(created ? 201 : 200).json(customerOrder(order))
 }
 
-const getOrder = async (req, res) => {
-    try{
-        const userid = req.body.userid;
-        const order = await orderModel.find({userid: userid});
-        console.log(order);
-        res.status(200).send(order);
-    }
-    catch(err){
-        console.log(err);
-        return res.status(500).json({message: "Some problem", error: err.message});
-    }
+export async function getOrder(req, res) {
+    const { limit, offset } = pagination(fields(req.query, ['limit', 'offset']))
+    const orders = await Order.find({ userid: req.principal.userid })
+        .select('orderID status workflowVersion trackingReference payment createdAt')
+        .sort({ createdAt: -1, _id: -1 }).skip(offset).limit(limit)
+    res.json(orders.map((order) => ({
+        orderID: order.orderID, status: order.status, trackingReference: order.trackingReference,
+        createdAt: order.createdAt, payment: order.payment, legacy: !order.workflowVersion
+    })))
 }
 
-const getOrderByOrderID = async (req, res) => {
-    try{
-        const orderID = req.body.orderID;
-        if (!orderID) {
-            return res.status(400).json({ message: "orderID is required" });
-        }
-        const order = await orderModel.findOne({ orderID: orderID });
-        if (!order) {
-            return res.status(404).json({ message: "Order not found" });
-        }
-        res.status(200).json(order);
-    }
-    catch(err){
-        console.log(err);
-        return res.status(500).json({message: "Some problem"});
-    }
+export async function getOrderByOrderID(req, res) {
+    const { orderID } = fields(req.body, ['orderID'])
+    const order = await ownedOrder(req.principal, orderID)
+    const details = customerOrder(order)
+    if (!details.legacy) return res.json(details)
+    const filter = { orderID: order.orderID }
+    const [pickup, delivery, parcel, payment] = await Promise.all([
+        Pickup.findOne(filter), Delivery.findOne(filter), Parcel.findOne(filter),
+        Payment.findOne(filter).sort({ createdAt: -1, _id: -1 })
+    ])
+    res.json({ ...details, pickup, delivery, parcel, legacyPayment: payment })
 }
 
-const cancelOrder = async (req, res) => {
-    try {
-        const { orderID } = req.body;
-        if (!orderID) {
-            return res.status(400).json({ message: "orderID is required" });
-        }
-        const order = await orderModel.findOne({ orderID: orderID });
-        if (!order) {
-            return res.status(404).json({ message: "Order not found" });
-        }
-        if (order.status === 'delivered' || order.status === 'cancelled') {
-            return res.status(400).json({ message: `Cannot cancel order with status: ${order.status}` });
-        }
-        const cancelled = await orderModel.findOneAndUpdate(
-            { orderID: orderID },
-            { $set: { status: 'cancelled' } },
-            { new: true }
-        );
-        res.status(200).json({ message: "Order cancelled successfully", order: cancelled });
-    }
-    catch (err) {
-        console.log(err);
-        return res.status(500).json({ message: "Some problem" });
-    }
+export async function getQuote(req, res) {
+    const { orderID } = fields(req.body, ['orderID'])
+    res.json(quoteBooking(await ownedOrder(req.principal, orderID)))
 }
 
-export  {createOrder, getOrder, getOrderByOrderID, cancelOrder};
+export async function trackOrder(req, res) {
+    const { orderID } = fields(req.body, ['orderID'])
+    const ref = orderReference(orderID)
+    const order = await Order.findOne({ trackingReference: ref }).select('trackingReference status events.status events.at createdAt -_id').lean()
+    if (!order) throw new HttpError(404, 'Tracking reference not found')
+    res.json({
+        orderID: order.trackingReference, status: order.status, createdAt: order.createdAt,
+        events: (order.events || []).map(({ status, at }) => ({ status, at }))
+    })
+}
+
+export async function cancelOrder(req, res) {
+    const { orderID } = fields(req.body, ['orderID'])
+    const order = await cancelBooking(req.principal, orderID)
+    res.json({ message: 'Order cancelled successfully', order: customerOrder(order) })
+}

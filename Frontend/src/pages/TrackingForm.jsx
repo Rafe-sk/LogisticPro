@@ -1,68 +1,23 @@
-import React, { useState } from 'react'
-import styles from './TrackingForm.module.css'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { ArrowRight } from 'lucide-react'
+import { trackingPath } from '../booking.js'
+import { Button } from '../components/UI.jsx'
+import ui from '../components/UI.module.css'
+import s from './Home.module.css'
 
-function TrackingForm() {
-
-  const navigate = useNavigate();
-  const [orderId, setOrderId] = useState('');
-
-  const handleInputChange = (e) => {
-    setOrderId(e.target.value)
+export default function TrackingForm({ initial = '' }) {
+  const [reference, setReference] = useState(initial)
+  const navigate = useNavigate()
+  function submit(event) {
+    event.preventDefault()
+    if (reference.trim()) navigate(trackingPath(reference.trim()))
   }
-
-  const handleTrack = () => {
-    if (orderId.trim()) {
-      navigate(`/tracking?id=${encodeURIComponent(orderId)}`)
-    }
-  }
-
-
-  return (
-   <>
-   <div className={styles.container}>
-      <div className={styles.buttonGroup}>
-        <button className={styles.trackingButton}>TRACKING</button>
-      </div>
-      
-      <div className={styles.inputWrapper}>
-        <input
-          type="text"
-          onChange={handleInputChange}
-          placeholder="Order ID"
-          className={styles.input}
-        />
-        <svg 
-          className={styles.icon}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-        >
-          <circle cx="11" cy="11" r="8" />
-          <path d="m21 21-4.3-4.3" />
-        </svg>
-        <button onClick={handleTrack} className={styles.trackButton}>TRACK</button>
-      </div>
-      
-      <p className={styles.helpText}>
-        See the tracking id on shipping document.{' '}
-        <a href="#help" className={styles.helpLink}>
-          Help
-          <svg 
-            className={styles.arrowIcon}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <path d="M5 12h14m-7-7 7 7-7 7" />
-          </svg>
-        </a>
-      </p>
+  return <form className={s.trackForm} onSubmit={submit}>
+    <label htmlFor="tracking-reference">Tracking reference</label>
+    <div className={s.trackInputs}>
+      <input className={ui.input} id="tracking-reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Tracking reference" maxLength={128} required />
+      <Button type="submit" disabled={!reference.trim()}>Track shipment <ArrowRight size={17} aria-hidden /></Button>
     </div>
-   </>
-  )
+  </form>
 }
-
-export default TrackingForm
