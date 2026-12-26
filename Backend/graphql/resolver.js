@@ -5,9 +5,12 @@ import Parcel from '../models/parcelModel.js'
 import Payment from '../models/paymentModel.js'
 import { HttpError } from '../services/http.js'
 import { ownedOrder } from '../services/orders.js'
-import { cancellable, mutable, nextStep } from '../services/booking.js'
+import { assignedOrders, cancellable, mutable, nextStep } from '../services/booking.js'
 import { paymentView } from '../controllers/paymentController.js'
 import { emailAddress, objectId, pagination } from '../services/validation.js'
+
+import { assignedHubs, metrics } from '../services/administration.js'
+import { requireHybrid, role } from '../services/operations.js'
 
 const graphError = (message, code) => new GraphQLError(message, { extensions: { code } })
 const resultOrder = { createdAt: -1, _id: -1 }
@@ -23,13 +26,31 @@ function validated(resolver) {
             return await resolver(args, principal)
         } catch (error) {
             if (!(error instanceof HttpError)) throw error
-            throw graphError(error.message, error.status === 404 ? 'NOT_FOUND' : 'BAD_USER_INPUT')
+            throw graphError(error.message, ({ 403: 'FORBIDDEN', 404: 'NOT_FOUND', 503: 'SERVICE_UNAVAILABLE' })[error.status] || 'BAD_USER_INPUT')
         }
     }
 }
 
 export default {
     Query: {
+        assignedShipments: validated(async (page, principal) => {
+            const orders = await assignedOrders(principal, pagination(page))
+            return orders.map((order) => ({
+                orderID: order.orderID, status: order.status, shipmentType: order.logistics?.type,
+                assignmentMode: order.logistics?.assignments.findLast((entry) => entry.agent === principal.userid)?.mode,
+                active: order.agentId === principal.userid && !['delivered', 'cancelled'].includes(order.status)
+            }))
+        }),
+        managedHubs: validated(async (args, principal) => {
+            role(principal, 'hub manager')
+            requireHybrid()
+            return (await assignedHubs(principal)).map((hub) => ({ ...hub, id: hub._id.toString() }))
+        }),
+        operationsSummary: validated((args, principal) => {
+            role(principal, 'admin')
+            requireHybrid()
+            return metrics()
+        }),
         getUserByEmail: validated(({ email }, principal) => {
             enforceIdentity(principal, email, 'email', emailAddress)
             return User.findById(principal.userid).select('name email phone address city pincode state').lean()
@@ -46,7 +67,7 @@ export default {
                 { $sort: resultOrder },
                 { $skip: offset },
                 { $limit: limit },
-                { $project: { orderID: 1, createdAt: 1, status: 1, totalAmount: 1, trackingReference: 1, workflowVersion: 1, payment: 1, pickup: 1, delivery: 1, parcel: 1 } },
+                { $project: { orderID: 1, createdAt: 1, status: 1, totalAmount: 1, trackingReference: 1, workflowVersion: 1, payment: 1, pickup: 1, delivery: 1, parcel: 1, 'logistics.type': 1, 'logistics.assignmentState': 1 } },
                 {
                     $lookup: {
                         from: Payment.collection.name,
@@ -63,6 +84,7 @@ export default {
             ]).option({ maxTimeMS: 2000 })
             return orders.map((order) => ({
                 orderId: order.orderID,
+                shipmentType: order.logistics?.type, assignmentState: order.logistics?.assignmentState,
                 date: order.createdAt?.toISOString().split('T')[0] || '',
                 status: order.status,
                 totalAmount: order.payment ? order.payment.amountMinor / 100 : order.payments[0]?.price ?? order.totalAmount ?? 0,
@@ -83,6 +105,10 @@ export default {
             if (order.workflowVersion) return paymentView(order)
             return Payment.findOne({ orderID: order.orderID }).sort(resultOrder)
         })
+    },
+    Order: {
+        shipmentType: (order) => order.logistics?.type,
+        assignmentState: (order) => order.logistics?.assignmentState
     },
     Payment: {
         date: (payment) => payment.date.toISOString()

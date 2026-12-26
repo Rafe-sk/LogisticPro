@@ -2,14 +2,14 @@ import { randomBytes } from 'node:crypto'
 import mongoose from 'mongoose'
 import { parcelTypes } from './parcelModel.js'
 
-export const shipmentStates = ['draft', 'confirmed', 'picked', 'intransit', 'delivered', 'cancelled']
+export const shipmentStates = ['draft', 'confirmed', 'picked', 'intransit', 'at_origin', 'dispatched', 'intercity', 'at_destination', 'out_for_delivery', 'delivered', 'cancelled']
 const embedded = { _id: false }
 
 export const addressSnapshot = new mongoose.Schema({
     senderName: String, recipientName: String, address: { type: String, required: true },
     contact: { type: String, required: true }, city: { type: String, required: true },
     state: { type: String, required: true }, pincode: { type: String, required: true, match: /^[0-9]{6}$/ },
-    landmark: String, addressType: String, deliveryInstructions: String
+    landmark: String, addressType: String, deliveryInstructions: String, mapSelection: String
 }, embedded)
 
 const parcelSnapshot = new mongoose.Schema({
@@ -27,14 +27,35 @@ const payment = new mongoose.Schema({
     amountMinor: { type: Number, min: 1, required: true, validate: Number.isSafeInteger },
     currency: { type: String, enum: ['INR'], required: true },
     pricingVersion: { type: String, required: true },
-    recordedAt: { type: Date, required: true }, collectedAt: Date
+    recordedAt: { type: Date, required: true }, collectedAt: Date,
+    collectionPoint: { type: String, enum: ['pickup', 'delivery'] }, collectedBy: String
 }, embedded)
 
 const event = new mongoose.Schema({
-    status: { type: String, enum: shipmentStates, required: true },
+    status: { type: String, required: true },
     at: { type: Date, required: true },
     actorId: { type: String, required: true },
-    actorRole: { type: String, enum: ['customer', 'agent'], required: true }
+    actorRole: { type: String, enum: ['customer', 'agent', 'admin', 'hub manager', 'system'], required: true },
+    hub: String, leg: String
+}, embedded)
+
+const leg = new mongoose.Schema({
+    kind: { type: String, enum: ['direct', 'pickup', 'intercity', 'last_mile'] },
+    state: { type: String, enum: ['waiting', 'pending', 'assigned', 'in_progress', 'complete', 'cancelled'] },
+    agent: String, areaIds: [String], fromHub: String, toHub: String,
+    route: { distance: Number, seconds: Number, lines: { type: [[[Number]]], default: undefined } }
+}, embedded)
+const assignment = new mongoose.Schema({
+    leg: String, agent: String, mode: { type: String, enum: ['automatic', 'manual'] },
+    actor: String, at: Date, endedAt: Date, outcome: String
+}, embedded)
+const logistics = new mongoose.Schema({
+    type: { type: String, enum: ['direct', 'hub'] }, provider: String, lane: String,
+    originArea: String, destinationArea: String, originHub: String, destinationHub: String,
+    originName: String, destinationName: String, activeLeg: Number,
+    custody: { type: String, enum: ['sender', 'agent', 'hub', 'recipient'] },
+    assignmentState: { type: String, enum: ['pending', 'assigned', 'finished', 'cancelled'] },
+    legs: [leg], assignments: [assignment]
 }, embedded)
 
 const orderSchema = new mongoose.Schema({
@@ -50,6 +71,7 @@ const orderSchema = new mongoose.Schema({
     delivery: addressSnapshot,
     parcel: parcelSnapshot,
     payment,
+    logistics,
     events: { type: [event], default: undefined },
     agentId: String,
     assignedAt: Date,
@@ -61,5 +83,11 @@ orderSchema.index({ userid: 1, openDraft: 1 }, { unique: true, partialFilterExpr
 orderSchema.index({ userid: 1, requestIds: 1 }, { unique: true, partialFilterExpression: { requestIds: { $exists: true } } })
 orderSchema.index({ trackingReference: 1 }, { unique: true, sparse: true })
 orderSchema.index({ agentId: 1, createdAt: -1, _id: -1 })
+
+orderSchema.index({ 'logistics.type': 1, 'logistics.assignmentState': 1, _id: 1 })
+orderSchema.index({ 'logistics.assignments.agent': 1, createdAt: -1 })
+orderSchema.index({ status: 1, agentId: 1 })
+orderSchema.index({ 'logistics.originHub': 1, status: 1 })
+orderSchema.index({ 'logistics.destinationHub': 1, status: 1 })
 
 export default mongoose.model('Order', orderSchema)

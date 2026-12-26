@@ -4,6 +4,9 @@ import { ArrowRight, CheckCircle2, Package, ShieldCheck } from 'lucide-react'
 import { bookingPath, bookingRequest, formatINR, orderDetailsPath, trackingPath } from '../booking.js'
 import { useResource } from '../useResource.js'
 import { useAddressStage } from '../useAddressStage.js'
+import PlannedRoute from '../components/PlannedRoute.jsx'
+import AddressSearch from '../components/AddressSearch.jsx'
+import { assignmentLabel, pendingMessage, roadEstimate, shipmentType } from '../logistics.js'
 import AddressFields from '../components/AddressFields.jsx'
 import StepProgress from '../components/StepProgress.jsx'
 import SavedAddressPicker from '../components/SavedAddressPicker.jsx'
@@ -48,7 +51,8 @@ function AddressStage({ order, kind }) {
     intro={pickup ? 'Tell us where the parcel should be collected.' : 'Tell us where the parcel should arrive.'}>
     <form className={`${ui.card} ${ui.stack}`} onSubmit={(event) => { event.preventDefault(); if (!saving) void handleSubmit() }}>
       <h2>{pickup ? 'Collection details' : 'Recipient details'}</h2>
-      <SavedAddressPicker kind={kind} form={form} onApply={(address) => setForm((value) => ({ ...value, ...address, saveAddress: false }))} />
+      <SavedAddressPicker kind={kind} form={form} onApply={(address) => setForm((value) => ({ ...value, mapSelection: undefined, ...address, saveAddress: false }))} />
+      {order.mapsAvailable && <AddressSearch onApply={(address) => setForm((value) => ({ ...value, ...address }))} />}
       <AddressFields kind={kind} value={form} onChange={handleChange} />
       <label className={ui.check} htmlFor={`${kind}-save`}><input type="checkbox" id={`${kind}-save`} name="saveAddress" checked={form.saveAddress} onChange={handleChange} />Save to address book</label>
       <Notice type="error">{error}</Notice>
@@ -122,6 +126,23 @@ function ReviewDetails({ order }) {
   </section>
 }
 
+function BookingConfirmation({ confirmed }) {
+  const load = useCallback((signal) => confirmed.logistics?.type === 'direct'
+    ? bookingRequest('/order/details', { orderID: confirmed.orderID }, signal)
+    : Promise.resolve(confirmed), [confirmed])
+  const resource = useResource(load, confirmed.orderID, confirmed.logistics?.type === 'direct' ? 6000 : 0)
+  const logistics = resource.data?.logistics || confirmed.logistics
+  return <section className={`${ui.card} ${ui.stack} ${s.receipt}`} aria-labelledby="booking-confirmed">
+    <span className={s.receiptIcon}><CheckCircle2 size={30} aria-hidden /></span><h1 id="booking-confirmed">Shipment booked</h1>
+    <p>{formatINR(confirmed.payment.amountMinor)} is due on delivery. Keep your tracking reference for shipment updates.</p>
+    {logistics && <div className={ui.tight}><strong>{shipmentType(logistics.type)}</strong>
+      <p>{assignmentLabel(logistics.assignmentState, logistics.activeLeg)}</p></div>}
+    {logistics?.type === 'direct' && logistics.assignmentState === 'pending' && <Notice>{pendingMessage}</Notice>}
+    <CopyReference value={confirmed.trackingReference} to={trackingPath(confirmed.trackingReference)} />
+    <div className={ui.actions}><ButtonLink to={orderDetailsPath(confirmed.orderID)}>View order details</ButtonLink><ButtonLink variant="secondary" to="/orders">My shipments</ButtonLink></div>
+  </section>
+}
+
 export function Payment({ order }) {
   const { orderID, revision } = order
   const load = useCallback(async (signal) => {
@@ -139,22 +160,26 @@ export function Payment({ order }) {
     if (!quote.data || submissionRef.current) return
     submissionRef.current = true; setBusy(true); setError('')
     try {
-      const result = await bookingRequest('/payment/createPayment', { orderID, paymentMethod: 'COD', revision: quote.data.revision })
+      const result = await bookingRequest('/payment/createPayment', { orderID, paymentMethod: 'COD', revision: quote.data.revision, planReference: quote.data.planReference })
       setConfirmed(result.order)
-    } catch (error) { setError(error.message) }
+    } catch (error) {
+      setError(error.message)
+      if (error.message.includes('delivery plan changed') || error.message.includes('service network changed')) quote.retry()
+    }
     finally { submissionRef.current = false; setBusy(false) }
   }
-  if (confirmed) return <section className={`${ui.card} ${ui.stack} ${s.receipt}`} aria-labelledby="booking-confirmed">
-    <span className={s.receiptIcon}><CheckCircle2 size={30} aria-hidden /></span><h1 id="booking-confirmed">Shipment booked</h1>
-    <p>{formatINR(confirmed.payment.amountMinor)} is due on delivery. Keep your tracking reference for shipment updates.</p>
-    <CopyReference value={confirmed.trackingReference} to={trackingPath(confirmed.trackingReference)} />
-    <div className={ui.actions}><ButtonLink to={orderDetailsPath(orderID)}>View order details</ButtonLink><ButtonLink variant="secondary" to="/orders">My shipments</ButtonLink></div>
-  </section>
+  if (confirmed) return <BookingConfirmation confirmed={confirmed} />
   return <Wizard step="payment" order={order} title="Review and confirm" intro="Check the shipment details and server-calculated quote before booking.">
     <form className={`${ui.card} ${ui.stack}`} onSubmit={confirm}>
       <ReviewDetails order={order} />
       <h2>Shipment quote</h2>
       <ResourceStatus resource={quote} loading="Calculating quote…" />
+      {quote.data?.logistics && <div className={ui.tight}>
+        <strong>{shipmentType(quote.data.logistics.type)}</strong>
+        {quote.data.logistics.originName && <p>{quote.data.logistics.originName} → {quote.data.logistics.destinationName}</p>}
+        <p>{quote.data.logistics.provider === 'demo' ? 'Synthetic estimated driving time' : 'Estimated driving time'} · {roadEstimate(quote.data.logistics.roadSeconds)}</p>
+      </div>}
+      {quote.data?.logistics && <PlannedRoute logistics={quote.data.logistics} />}
       {quote.data && <dl className={s.bill}>
         <div><dt>Base shipment</dt><dd>{formatINR(quote.data.baseMinor)}</dd></div>
         <div><dt>Additional weight ({quote.data.billableKg} kg billed)</dt><dd>{formatINR(quote.data.weightMinor)}</dd></div>

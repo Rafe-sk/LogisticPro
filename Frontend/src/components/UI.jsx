@@ -40,7 +40,7 @@ export function Notice({ type, children }) {
   if (!children) return null
   return <div className={`${s.notice} ${s[type] || ''}`} role={type === 'error' ? 'alert' : 'status'}>{children}</div>
 }
-const tone = { draft: 'Amber', created: '', pending: 'Amber', confirmed: 'Blue', picked: 'Blue', intransit: 'Blue', delivered: 'Green', collected: 'Green', cancelled: 'Red', void: 'Red' }
+const tone = { draft: 'Amber', created: '', pending: 'Amber', confirmed: 'Blue', picked: 'Blue', intransit: 'Blue', at_origin: 'Blue', dispatched: 'Blue', intercity: 'Blue', at_destination: 'Blue', out_for_delivery: 'Blue', delivered: 'Green', collected: 'Green', cancelled: 'Red', void: 'Red' }
 export function StatusBadge({ status }) {
   return <span className={`${s.badge} ${s['badge' + (tone[status] || '')] || ''}`}>{status ? statusLabel(status) : '—'}</span>
 }

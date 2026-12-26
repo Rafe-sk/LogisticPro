@@ -8,6 +8,7 @@ import { useResource } from '../useResource.js'
 import CreateShipment from '../components/CreateShipment.jsx'
 import ResourceStatus from '../components/ResourceStatus.jsx'
 import AddressFields from '../components/AddressFields.jsx'
+import { assignmentLabel, roleLabel, shipmentType } from '../logistics.js'
 import { Button, ButtonLink, Empty, Field, Metric, Notice, ShipmentReference, StatusBadge } from '../components/UI.jsx'
 import ui from '../components/UI.module.css'
 import s from './WorkspacePages.module.css'
@@ -23,7 +24,8 @@ function OrderRows({ orders }) {
     <div className={s.tableHead} aria-hidden="true"><span>Shipment</span><span>Shipment status</span><span>Payment</span><span /></div>
     {orders.map((order) => <article className={s.row} key={order.orderId} aria-label={`Shipment ${order.orderId}`}>
       <div><ShipmentReference to={orderDetailsPath(order.orderId)} value={order.trackingReference || order.orderId} /><small>{order.date || 'Date unavailable'}</small></div>
-      <div><StatusBadge status={order.status} /></div>
+      <div><StatusBadge status={order.status} />{order.shipmentType && <p>{shipmentType(order.shipmentType)}
+        {order.shipmentType === 'direct' && order.assignmentState === 'pending' ? ` · ${assignmentLabel('pending')}` : ''}</p>}</div>
       <div>{order.amountMinor != null ? <strong>{formatINR(order.amountMinor)}</strong> : <span className={ui.muted}>No COD charge</span>}
         {order.paymentStatus && <small>{statusLabel(order.paymentStatus)}</small>}</div>
       <ButtonLink className={s.rowButton} variant="secondary" to={order.nextStep ? bookingPath(order.nextStep, order.orderId) : orderDetailsPath(order.orderId)}>
@@ -110,7 +112,7 @@ function ProfileEditor({ profile, user }) {
       <Field label="Full name" name="name" defaultValue={profile.name || ''} autoComplete="name" />
       <Field label="Phone number" name="phone" type="tel" defaultValue={profile.phone || ''} autoComplete="tel" />
       <Field label="Email address" value={user.email} readOnly />
-      <Field label="Account role" value={user.role === 'delivery agent' ? 'Delivery agent' : 'Customer'} readOnly />
+      <Field label="Account role" value={roleLabel(user.role)} readOnly />
       <Field label="Street address" name="address" defaultValue={profile.address || ''} autoComplete="street-address" multiline full />
       <Field label="City" name="city" defaultValue={profile.city || ''} autoComplete="address-level2" />
       <Field label="Postal code" name="pincode" inputMode="numeric" pattern="[0-9]{6}" defaultValue={profile.pincode || ''} autoComplete="postal-code" />

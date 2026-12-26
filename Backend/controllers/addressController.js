@@ -5,10 +5,11 @@ import Order from '../models/orderModel.js'
 import SavedAddress from '../models/savedAddressModel.js'
 import { HttpError } from '../services/http.js'
 import { booleanValue, contactNumber, fields, objectId, oneOf, pagination, postalCode, text } from '../services/validation.js'
+import { selectionFields, verifySelection } from '../services/maps.js'
 import { ownedOrder } from '../services/orders.js'
 import { checkRevision, customerOrder, mutable, saveStage } from '../services/booking.js'
 
-const common = ['address', 'landmark', 'contact', 'city', 'pincode', 'state', 'addressType']
+const common = ['address', 'landmark', 'contact', 'city', 'pincode', 'state', 'addressType', 'mapSelection']
 const allowed = {
     pickup: [...common, 'senderName'],
     delivery: [...common, 'recipientName', 'deliveryInstructions']
@@ -20,7 +21,9 @@ function validateAddress(input, kind) {
     const data = {}
     for (const key of allowed[kind]) {
         const value = input[key]
-        if (key === 'pincode') data[key] = postalCode(value)
+        if (key === 'mapSelection') {
+            if (value !== undefined) data[key] = text(value, 'address selection', { max: 2500 })
+        } else if (key === 'pincode') data[key] = postalCode(value)
         else if (key === 'contact') data[key] = contactNumber(value)
         else if (key === 'addressType') data[key] = oneOf(value ?? 'home', types[kind], 'address type')
         else {
@@ -29,6 +32,11 @@ function validateAddress(input, kind) {
                 max: ['address', 'deliveryInstructions'].includes(key) ? 500 : 120, optional
             })
         }
+    }
+    try { verifySelection(data) } catch (error) {
+        if (!(error instanceof HttpError)) throw error
+        const label = kind === 'pickup' ? 'Pickup' : 'Delivery'
+        throw new HttpError(error.status, label + ' address selection could not be verified. ' + error.message)
     }
     return data
 }
@@ -94,7 +102,9 @@ function addressHandlers(kind, Legacy) {
             const { addressId, revision, ...data } = fields(req.body, ['addressId', 'revision', ...allowed[kind]])
             if (!Object.keys(data).length) throw new HttpError(400, 'Provide address fields to update')
             const order = await findByAddressId(req.principal, addressId)
-            const address = validateAddress({ ...order[kind].toObject(), ...data }, kind)
+            const merged = { ...order[kind].toObject(), ...data }
+            if (data.mapSelection === undefined && selectionFields.some((key) => Object.hasOwn(data, key))) delete merged.mapSelection
+            const address = validateAddress(merged, kind)
             const updated = await saveStage(req.principal, order.orderID, kind, address, revision ?? order.revision)
             res.json({ address: { ...updated[kind].toObject(), _id: updated._id } })
         },

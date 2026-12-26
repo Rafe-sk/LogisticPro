@@ -1,6 +1,6 @@
 # LogisticPro
 
-LogisticPro is a full-stack logistics portfolio project. A customer can save a shipment draft, get a server-calculated quote, confirm a sample booking and track recorded delivery events. A delivery agent can advance assigned shipments and record simulated cash-on-delivery (COD) status.
+LogisticPro is a full-stack logistics portfolio project for direct local deliveries and hub-based shipments between configured service areas. It supports quotes, cash-only booking, automated local dispatch, hub custody and tracking through four role-specific workspaces.
 
 **Demo only.** Use fictional accounts and addresses. LogisticPro provides no real courier service, GPS tracking or cash collection.
 
@@ -10,15 +10,16 @@ LogisticPro is a full-stack logistics portfolio project. A customer can save a s
 | --- | --- |
 | ![Customer dashboard with shipment totals and recent bookings](docs/screenshots/phase-4/customer-dashboard-1440.png) | ![Agent dashboard with an assigned pickup](docs/screenshots/phase-4/agent-assignments-1440.png) |
 
-More views are available in the [Phase 4 screenshot gallery](docs/reports/PHASE_4_REPORT.md#representative-screenshots). These captures use isolated sample accounts.
+See the [Phase 7 admin and hub screenshots](PHASE_7_REPORT.md#screenshots) and the [Phase 4 screenshot gallery](docs/reports/PHASE_4_REPORT.md#representative-screenshots). These captures use isolated sample accounts.
 
 ## Features
 
-| Customer | Delivery agent |
+| Workspace | Typical tasks |
 | --- | --- |
-| Create and resume drafts through pickup, delivery, parcel and review steps. | See assigned shipments and the contact details for each active stop. |
-| Reuse saved addresses, review itemized INR pricing and confirm a simulated COD booking. | Record pickup, transit and delivery in order. Confirm simulated COD collection at delivery. |
-| Search and filter shipment history, copy the tracking reference and cancel eligible bookings before pickup. | Review assignment totals calculated from authorized shipment records. |
+| Customer | Save and resume booking drafts, manage addresses, obtain a quote, confirm a cash booking, review assignment and shipment history, and cancel before pickup. |
+| Delivery agent | Go online or offline, check workload, work assigned stops, record progress and confirm simulated cash collection. |
+| Hub manager | Review assigned hubs, verify parcel references, receive shipments into inventory and record onward handovers. |
+| Administrator | Manage accounts, assignments, hubs, service areas, transport routes, operational settings, cash and audit activity. |
 
 Public tracking exposes the reference, status and recorded shipment dates. Addresses, contact details and payment records stay within authorized views.
 
@@ -26,24 +27,14 @@ Public tracking exposes the reference, status and recorded shipment dates. Addre
 
 | Layer | Technologies |
 | --- | --- |
-| Browser | React 18, React Router, CSS Modules, Vite and Lucide icons |
+| Browser | React 18, React Router, CSS Modules, Vite, Leaflet and Lucide icons |
 | API | Node.js 24 LTS, Express REST, Apollo Server and GraphQL |
+| Maps | Geoapify geocoding, autocomplete and routing, plus a deterministic demonstration provider |
 | Data and identity | MongoDB, Mongoose, bcrypt password hashing and JWT sessions |
 | Verification | Node test runner, Cypress, Selenium/TestNG, JMeter and GitHub Actions |
 | Deployment target | Vercel frontend, Render API and MongoDB Atlas |
 
-```mermaid
-flowchart LR
-    Browser["Browser<br/>Customer, agent or tracking visitor"]
-    Site["Vercel<br/>React SPA"]
-    API["Render<br/>Express REST and Apollo GraphQL"]
-    DB[("MongoDB Atlas<br/>Users, sessions and shipments")]
-
-    Browser -->|"HTTPS pages and assets"| Site
-    Browser -->|"Same-origin /api requests"| Site
-    Site -->|"External HTTPS rewrite strips /api"| API
-    API -->|"Mongoose over TLS"| DB
-```
+See [Phase 7 architecture](docs/architecture.md) for shipment and custody diagrams, the [database reference](docs/database.md) for indexes and data migration, and the [API reference](docs/api.md) for role-scoped endpoints.
 
 In local development, Vite proxies the same `/api` paths to Express. The browser uses relative URLs in both environments.
 
@@ -65,60 +56,24 @@ render.yaml             Render service Blueprint
 
 ## Run locally
 
-Use **Node.js 24 LTS** (`.nvmrc`), npm and a local MongoDB instance. MongoDB 7.0 was used for local verification. Browser and REST smoke prerequisites are listed in the [testing guide](docs/testing.md).
+Use Node.js 24 LTS, npm and MongoDB 7 or newer. Phase 7 uses MongoDB transactions. The [local setup and demonstration guide](docs/phase7-demo.md) sets up a disposable single-node replica set, test identities and email delivery without touching the development database.
 
-1. Start MongoDB on loopback. Copy [the backend environment example](Backend/.env.example) to `Backend/.env` and edit it locally. Generate a fresh `JWT_SECRET` with `openssl rand -hex 32`.
-2. Install dependencies from the repository root.
+```sh
+npm --prefix Backend ci
+npm --prefix Frontend ci
+```
 
-   ```sh
-   npm --prefix Backend ci
-   npm --prefix Frontend ci
-   ```
-
-3. Start the backend and frontend in separate terminals.
-
-   ```sh
-   npm --prefix Backend start
-   npm --prefix Frontend run dev
-   ```
-
-4. Open `http://localhost:5173` using the example configuration. Check `/api/healthz` on the same origin for `{"ready":true}`. If Vite uses a different host or port, update `APP_ORIGIN` to match and restart Express.
-
-### Local environment
-
-| Location | Variables | Purpose |
-| --- | --- | --- |
-| `Backend/.env` | `MONGODB_URI`, `APP_ORIGIN` | Local database URI and exact frontend origin. |
-| `Backend/.env` | `JWT_SECRET`, `JWT_ISSUER`, `JWT_AUDIENCE` | Signing key of at least 32 bytes and expected JWT claims. |
-| `Backend/.env` | `NODE_ENV`, `HOST`, `PORT` | Use `development`, loopback and port 8000 for the example setup. |
-| `Backend/.env` | `RECOVERY_MODE`, `RECOVERY_MAILBOX_DIR`, `TRUST_PROXY` | Recovery defaults to disabled. Use a private mailbox for isolated tests, and leave proxy trust unset locally. |
-| `Frontend/.env` | `DEV_API_TARGET` | Override the Vite dev and preview target if Express uses a different local origin. See [the frontend example](Frontend/.env.example). |
-
-Production settings and their approval gates are in the [deployment guide](docs/deployment.md). Keep signing keys and database credentials in backend environment settings.
+For the Phase 7 walkthrough use `MAPS_PROVIDER=demo` with the isolated replica set. For existing coursework smoke tests, use `MAPS_PROVIDER=disabled` with isolated Phase 6-compatible fixtures. The [backend environment example](Backend/.env.example) and [frontend environment example](Frontend/.env.example) describe the configuration.
 
 ## Try the demo
 
-1. Sign up as a fictional customer, then choose **Create shipment**. Fill pickup and delivery details, optionally save an address, and enter the parcel details. Refresh after saving a step to see draft continuation.
-2. Check the quote, confirm the simulated COD booking and copy the `TRK…` reference. Open **Track shipment** in a signed-out browser and verify that it shows only the public tracking details.
-3. For the agent walkthrough, use the [isolated test setup](docs/testing.md#start-disposable-services). Create a confirmed sample booking there and register `agent@example.test` as a separate fictional account. Run these commands from the repository root in the same test shell. Replace the private order ID with the one shown in the customer's order details.
-
-   ```sh
-   (
-     cd Backend
-     export NODE_ENV=test HOST=127.0.0.1 RECOVERY_MODE=disabled
-     export MONGODB_URI="$TEST_MONGODB_URI" APP_ORIGIN="$TEST_FRONTEND_URL"
-     export JWT_SECRET="$(openssl rand -hex 32)" JWT_ISSUER=local-demo JWT_AUDIENCE=local-demo
-     node scripts/shipments.js provision agent@example.test
-     node scripts/shipments.js assign '<PRIVATE_ORDER_ID>' agent@example.test
-   )
-   ```
-4. Sign in as the agent and open **Assignments**. Record pickup, transit and delivery with simulated COD collection. Reload public tracking to see the new events. Use a separate booking to try cancellation before pickup.
+The [role and workflow guide](docs/phase7-demo.md) covers a direct delivery with auto-assignment, confirmation while all riders are offline, and a complete Pune-to-Mumbai hub transfer. The synthetic network covers configured PIN codes in Mumbai, Pune, Ahmedabad, Bengaluru and Delhi.
 
 ## Testing and CI
 
 Run frontend checks with `npm --prefix Frontend run lint -- --max-warnings 0` and `npm --prefix Frontend run build`. The [testing guide](docs/testing.md) gives commands for backend regression, Cypress, Selenium and both JMeter plans against disposable local services.
 
-The [GitHub Actions workflow](.github/workflows/ci.yml) defines frontend lint and build and backend regression with a job-scoped MongoDB instance. The [Jenkins coursework record](docs/coursework/jenkins.md) describes historical runs.
+The [GitHub Actions workflow](.github/workflows/ci.yml) defines frontend lint and build and backend regression against job-scoped standalone and replica-set MongoDB instances. The [Jenkins coursework record](docs/coursework/jenkins.md) describes historical runs.
 
 | Check | Recorded result |
 | --- | --- |
@@ -128,7 +83,7 @@ The [GitHub Actions workflow](.github/workflows/ci.yml) defines frontend lint an
 | Phase 5 JMeter | Both plans passed 7 samples each in local smoke runs. |
 | Phase 5 browser workflows | Customer and agent flows passed. Layout checks covered five widths from 320 to 1440 px. |
 
-See the [Phase 5 verification report](PHASE_5_REPORT.md#verification-results) and [Phase 6 readiness report](PHASE_6_REPORT.md) for scope and evidence. Hosted CI and staging verification are release gates.
+See the [Phase 7 implementation and verification report](PHASE_7_REPORT.md), the [Phase 5 verification report](PHASE_5_REPORT.md#verification-results) and [Phase 6 readiness report](PHASE_6_REPORT.md) for scope and evidence. Hosted CI and staging verification are release gates.
 
 ## Deployment
 
@@ -137,7 +92,7 @@ After approval, provision a dedicated Atlas demo database, apply the [Render Blu
 ## Known limitations
 
 - Pricing and cash-on-delivery records are simulated. Shipment progress comes from recorded events.
-- Hosted agent provisioning requires a separately reviewed operator process. The current operator CLI is limited to disposable local tests.
+- Staff setup uses expiring links delivered to their email. The administrator is provisioned by an operator with write access to the deployment database.
 - The demo starts with password recovery disabled. Some historical imports are read-only, and history queries are bounded.
 - The public release depends on hosted routing, cookie, access-control and retention checks described in the [Phase 6 report](PHASE_6_REPORT.md).
 

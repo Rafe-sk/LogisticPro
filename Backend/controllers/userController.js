@@ -12,14 +12,14 @@ import { withinLimit } from '../services/rateLimit.js'
 const dummyHash = await bcrypt.hash(randomBytes(24).toString('hex'), 12)
 const profileFields = ['name', 'phone', 'address', 'city', 'pincode', 'state']
 
-function passwordValue(value, minimum, maxBytes = 72) {
+export function passwordValue(value, minimum, maxBytes = 72) {
     if (typeof value !== 'string' || value.length < minimum || Buffer.byteLength(value) > maxBytes) {
         throw new HttpError(400, `Password must have at least ${minimum} characters and at most ${maxBytes} UTF-8 bytes`)
     }
     return value
 }
 
-function accountByEmail(email) {
+export function accountByEmail(email) {
     return User.findOne({ email }).collation({ locale: 'en', strength: 2 })
 }
 
@@ -48,7 +48,7 @@ export async function loginUser(req, res) {
     }
     const user = await accountByEmail(email).select('+password +roleAssignedByServer +sessionVersion')
     const matches = await bcrypt.compare(password, user?.password || dummyHash)
-    if (!user?.password || !matches) throw new HttpError(401, 'Invalid email or password')
+    if (!user?.password || !matches || user.access !== 'active') throw new HttpError(401, 'Invalid email or password')
     res.json(await replaceSession(req, res, user))
 }
 
@@ -89,10 +89,10 @@ export async function requestPasswordReset(req, res) {
     // Perform delivery after the uniform response so provider timing does not identify accounts.
     try {
         const user = await accountByEmail(email).select('+password')
-        if (!user?.password) return
+        if (!user?.password || user.access !== 'active') return
         const token = randomBytes(32).toString('base64url')
         const recoveryTokenHash = hash(token)
-        const saved = await User.updateOne({ _id: user._id, password: user.password }, {
+        const saved = await User.updateOne({ _id: user._id, password: user.password, access: { $nin: ['inactive', 'suspended'] } }, {
             $set: { recoveryTokenHash, recoveryExpiresAt: new Date(Date.now() + 15 * 60_000) },
             $unset: { resetToken: '', resetTokenExpiry: '' }
         }, { strict: false, runValidators: true })
@@ -115,10 +115,10 @@ export async function resetPassword(req, res) {
         throw new HttpError(400, 'Invalid or expired reset link')
     }
     const password = passwordValue(newPassword, 8)
-    const filter = () => ({ recoveryTokenHash: hash(token), recoveryExpiresAt: { $gt: new Date() } })
+    const filter = () => ({ access: { $nin: ['inactive', 'suspended'] }, recoveryTokenHash: hash(token), recoveryExpiresAt: { $gt: new Date() } })
     if (!await User.exists(filter())) throw new HttpError(400, 'Invalid or expired reset link')
     const updated = await User.findOneAndUpdate(filter(), {
-        $set: { password: await bcrypt.hash(password, 12) },
+        $set: { password: await bcrypt.hash(password, 12), setupPending: false },
         $unset: { recoveryTokenHash: '', recoveryExpiresAt: '', resetToken: '', resetTokenExpiry: '' },
         $inc: { sessionVersion: 1 }
     }, { strict: false, runValidators: true })

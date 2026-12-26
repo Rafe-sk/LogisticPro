@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { bookingRequest } from '../booking.js'
 import { useResource } from '../useResource.js'
 import { ButtonLink, CopyReference, Empty, RecordedTime, StatusBadge } from '../components/UI.jsx'
+import { assignmentLabel, shipmentType } from '../logistics.js'
 import ShipmentTimeline from '../components/ShipmentTimeline.jsx'
 import TrackingForm from './TrackingForm.jsx'
 import ResourceStatus from '../components/ResourceStatus.jsx'
@@ -21,7 +22,9 @@ function Tracking({ reference }) {
     </section>
     <section className={`${ui.card} ${ui.stack}`}>
       <div><h2>Shipment history</h2><p className={ui.muted}>Shipment events are shown as they are recorded.</p></div>
-      <ShipmentTimeline status={shipment.status} events={shipment.events} />
+      {shipment.shipmentType && <p>{shipmentType(shipment.shipmentType)}{shipment.assignmentState === 'pending' &&
+        shipment.shipmentType === 'direct' ? ` · ${assignmentLabel('pending')}` : ''}</p>}
+      <ShipmentTimeline shipmentType={shipment.shipmentType} status={shipment.status} events={shipment.events} />
     </section>
   </>
 }

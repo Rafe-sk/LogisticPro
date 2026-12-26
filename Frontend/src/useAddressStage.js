@@ -9,7 +9,10 @@ export function useAddressStage(order, kind, defaults) {
     const [error, setError] = useState('')
 
     function handleChange({ target: { name, type, value, checked } }) {
-        setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
+        setForm((current) => ({
+            ...current, [name]: type === 'checkbox' ? checked : value,
+            ...(['address', 'city', 'state', 'pincode'].includes(name) && value !== current[name] ? { mapSelection: undefined } : {})
+        }))
     }
 
     async function handleSubmit() {

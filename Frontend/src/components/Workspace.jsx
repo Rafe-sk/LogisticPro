@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { BookOpen, Boxes, ChevronDown, House, LayoutGrid, LogOut, Menu, Truck, UserRound } from 'lucide-react'
+import { BookOpen, Boxes, ChevronDown, ClipboardList, Coins, House, LayoutGrid, LogOut, Map, Menu, Settings, Truck, UserRound, Users, Warehouse } from 'lucide-react'
 import { logOut, useAuth } from '../auth.js'
+import { roleLabel, workspaceHome } from '../logistics.js'
 import Logo from './Logo.jsx'
 import { Button, Notice } from './UI.jsx'
 import ui from './UI.module.css'
@@ -13,11 +14,17 @@ function WorkspaceShell() {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
   const navigate = useNavigate()
-  const agent = user.role === 'delivery agent'
-  const links = agent ? [['/agent', 'Assignments', Truck], ['/profile', 'Account settings', UserRound]] : [
-    ['/dashboard', 'Overview', LayoutGrid], ['/orders', 'Shipments', Boxes],
-    ['/addresses', 'Saved addresses', BookOpen], ['/profile', 'Account settings', UserRound]
-  ]
+  const home = workspaceHome(user.role)
+  const navigation = {
+    admin: [['/admin', 'Overview', LayoutGrid], ['/admin/shipments', 'Shipments', Boxes],
+      ['/admin/riders', 'Riders', Truck], ['/admin/customers', 'Customers', Users], ['/admin/managers', 'Hub managers', UserRound],
+      ['/admin/hubs', 'Hubs', Warehouse], ['/admin/areas', 'Service areas', Map], ['/admin/lanes', 'Transport routes', Truck],
+      ['/admin/settings', 'Operational settings', Settings], ['/admin/cash', 'Cash collections', Coins], ['/admin/audit', 'Audit log', ClipboardList]],
+    'delivery agent': [['/agent', 'Assignments', Truck]],
+    'hub manager': [['/hub', 'Hub operations', Warehouse]],
+    user: [['/dashboard', 'Overview', LayoutGrid], ['/orders', 'Shipments', Boxes], ['/addresses', 'Saved addresses', BookOpen]]
+  }
+  const links = [...navigation[user.role], ['/profile', 'Account settings', UserRound]]
   async function signOut() {
     try { await logOut(); navigate('/') }
     catch (error) { setError(error.message) }
@@ -26,17 +33,17 @@ function WorkspaceShell() {
     <a className={nav.skip} href="#main-content">Skip to content</a>
     <div className={s.layout}>
       <header className={s.bar}>
-          <div className={s.mobile}><Logo to={agent ? '/agent' : '/dashboard'} /></div>
-          <span className={`${ui.muted} ${s.barLabel}`}>{agent ? 'Delivery agent workspace' : 'Customer workspace'}</span>
+          <div className={s.mobile}><Logo to={home} /></div>
+          <span className={`${ui.muted} ${s.barLabel}`}>{`${roleLabel(user.role)} workspace`}</span>
           <div className={s.user}><span className={s.avatar} aria-hidden>{(user.name || user.email).charAt(0).toUpperCase()}</span><span>{user.name || user.email}</span></div>
           <Button className={s.mobile} variant="secondary" aria-label={open ? 'Close workspace navigation' : 'Open workspace navigation'}
             aria-expanded={open} aria-controls="workspace-navigation" onClick={() => setOpen(!open)}>{open ? <ChevronDown size={18} aria-hidden /> : <Menu size={18} aria-hidden />}</Button>
       </header>
       <aside className={s.sidebar} id="workspace-navigation" data-open={open}>
-        <Logo to={agent ? '/agent' : '/dashboard'} />
+        <Logo to={home} />
         <div className={ui.tight}><p className={s.group}>Workspace</p>
           <nav className={s.nav} aria-label="Workspace">
-            {links.map(([to, name, Icon]) => <NavLink key={to} id={to === '/orders' ? 'profile-orders-tab' : undefined} to={to}><Icon size={18} aria-hidden />{name}</NavLink>)}
+            {links.map(([to, name, Icon]) => <NavLink key={to} id={to === '/orders' ? 'profile-orders-tab' : undefined} end={to === '/admin'} to={to}><Icon size={18} aria-hidden />{name}</NavLink>)}
           </nav>
         </div>
         <div className={s.sidebarBottom}>

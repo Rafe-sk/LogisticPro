@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { bookingPath, bookingRequest, formatINR, trackingPath } from '../booking.js'
+import PlannedRoute from '../components/PlannedRoute.jsx'
+import { assignmentLabel, legLabel, pendingMessage, shipmentType } from '../logistics.js'
 import ShipmentTimeline from '../components/ShipmentTimeline.jsx'
 import { Button, ButtonLink, ConfirmDialog, CopyReference, Notice, RecordedTime, ShipmentReference, StatusBadge } from '../components/UI.jsx'
 import { useResource } from '../useResource.js'
@@ -20,7 +22,7 @@ function Address({ title, address }) {
 }
 function Details({ orderID }) {
   const load = useCallback((signal) => bookingRequest('/order/details', { orderID }, signal), [orderID])
-  const resource = useResource(load, orderID)
+  const resource = useResource(load, orderID, 6000)
   const [updated, setUpdated] = useState(null)
   const [dialog, setDialog] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -50,6 +52,13 @@ function Details({ orderID }) {
     <div className={s.twoCol}>
       <section className={`${ui.card} ${ui.tight}`}><h2>Shipment</h2>
         <div><StatusBadge status={order.status} /></div>
+        {order.logistics && <><strong>{shipmentType(order.logistics.type)}</strong>
+          <p>{assignmentLabel(order.logistics.assignmentState, order.logistics.activeLeg)}</p>
+          {order.logistics.originName && <p>{order.logistics.originName} → {order.logistics.destinationName}</p>}
+          {order.logistics.assignmentState !== 'finished' && order.logistics.assignmentState !== 'cancelled' &&
+            <p className={ui.muted}>{legLabel(order.logistics.activeLeg)}</p>}
+          {order.logistics.type === 'direct' && order.logistics.assignmentState === 'pending' && <Notice>{pendingMessage}</Notice>}
+        </>}
         {order.createdAt && <p className={ui.muted}>Created <RecordedTime value={order.createdAt} /></p>}
         {order.trackingReference && <CopyReference value={order.trackingReference} to={trackingPath(order.trackingReference)} />}
       </section>
@@ -58,10 +67,11 @@ function Details({ orderID }) {
           : order.legacyPayment ? <p>Historical payment · {order.legacyPayment.paymentMethod} · {order.legacyPayment.paymentStatus}</p> : <p className={ui.muted}>No payment has been recorded.</p>}
       </section>
     </div>
+    {order.logistics && <PlannedRoute logistics={order.logistics} />}
     <div className={s.twoCol}><Address title="Pickup address" address={order.pickup} /><Address title="Delivery address" address={order.delivery} /></div>
     <div className={s.twoCol}><section className={`${ui.card} ${ui.tight}`}><h2>Parcel</h2>
       {order.parcel ? <><p>{order.parcel.parcelType} · {order.parcel.weight} kg</p>{order.parcel.length && <p>{order.parcel.length} × {order.parcel.breadth} × {order.parcel.height} cm</p>}{order.parcel.description && <p>{order.parcel.description}</p>}{order.parcel.fragile && <p>Fragile parcel</p>}</> : <p className={ui.muted}>No parcel recorded.</p>}
-    </section><section className={`${ui.card} ${ui.stack}`}><h2>Shipment history</h2><ShipmentTimeline status={order.status} events={order.events} /></section></div>
+    </section><section className={`${ui.card} ${ui.stack}`}><h2>Shipment history</h2><ShipmentTimeline shipmentType={order.logistics?.type} status={order.status} events={order.events} /></section></div>
   </>
 }
 export default function OrderDetails() {

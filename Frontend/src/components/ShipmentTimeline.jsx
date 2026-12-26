@@ -5,8 +5,14 @@ import s from '../pages/WorkspacePages.module.css'
 
 const stages = ['confirmed', 'picked', 'intransit', 'delivered']
 
-export default function ShipmentTimeline({ status, events = [] }) {
+export default function ShipmentTimeline({ status, shipmentType, events = [] }) {
   if (!events.length) return <Notice>No shipment events are recorded for this order.</Notice>
+  if (shipmentType) return <ol className={s.timeline} aria-label="Shipment timeline">
+    {events.map((event, index) => <li key={`${event.at}-${event.status}-${event.leg}`} className={index === events.length - 1 ? s.current : s.done}>
+      <span className={s.mark} aria-hidden><Check size={16} /></span>
+      <div><strong>{statusLabel(event.status)}</strong><small><RecordedTime value={event.at} /></small></div>
+    </li>)}
+  </ol>
   const recorded = new Map(events.map((event) => [event.status, event]))
   const sequence = status === 'cancelled' ? events.map((event) => event.status)
     : [...new Set([...stages, ...events.map((event) => event.status)])]

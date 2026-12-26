@@ -6,7 +6,7 @@ import Delivery from '../models/deliveryAddressModel.js'
 import { HttpError } from '../services/http.js'
 import { fields, orderReference, pagination } from '../services/validation.js'
 import { ownedOrder } from '../services/orders.js'
-import { cancelBooking, customerOrder, openBooking, quoteBooking } from '../services/booking.js'
+import { cancelBooking, customerOrder, openBooking, quoteHybrid } from '../services/booking.js'
 
 export async function createOrder(req, res) {
     const { requestId } = fields(req.body, ['requestId'])
@@ -17,11 +17,11 @@ export async function createOrder(req, res) {
 export async function getOrder(req, res) {
     const { limit, offset } = pagination(fields(req.query, ['limit', 'offset']))
     const orders = await Order.find({ userid: req.principal.userid })
-        .select('orderID status workflowVersion trackingReference payment createdAt')
+        .select('orderID status workflowVersion trackingReference payment createdAt logistics.type logistics.assignmentState')
         .sort({ createdAt: -1, _id: -1 }).skip(offset).limit(limit)
     res.json(orders.map((order) => ({
         orderID: order.orderID, status: order.status, trackingReference: order.trackingReference,
-        createdAt: order.createdAt, payment: order.payment, legacy: !order.workflowVersion
+        createdAt: order.createdAt, shipmentType: order.logistics?.type, assignmentState: order.logistics?.assignmentState, payment: order.payment, legacy: !order.workflowVersion
     })))
 }
 
@@ -40,16 +40,17 @@ export async function getOrderByOrderID(req, res) {
 
 export async function getQuote(req, res) {
     const { orderID } = fields(req.body, ['orderID'])
-    res.json(quoteBooking(await ownedOrder(req.principal, orderID)))
+    res.json(await quoteHybrid(await ownedOrder(req.principal, orderID)))
 }
 
 export async function trackOrder(req, res) {
     const { orderID } = fields(req.body, ['orderID'])
     const ref = orderReference(orderID)
-    const order = await Order.findOne({ trackingReference: ref }).select('trackingReference status events.status events.at createdAt -_id').lean()
+    const order = await Order.findOne({ trackingReference: ref }).select('trackingReference status events.status events.at createdAt logistics.type logistics.assignmentState -_id').lean()
     if (!order) throw new HttpError(404, 'Tracking reference not found')
     res.json({
         orderID: order.trackingReference, status: order.status, createdAt: order.createdAt,
+        shipmentType: order.logistics?.type, assignmentState: order.logistics?.assignmentState,
         events: (order.events || []).map(({ status, at }) => ({ status, at }))
     })
 }

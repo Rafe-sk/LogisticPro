@@ -37,7 +37,7 @@ For browser or JMeter tests, start Express and Vite in the background from the s
   NODE_ENV=test HOST=127.0.0.1 PORT=8000 MONGODB_URI="$TEST_MONGODB_URI" \
     JWT_SECRET="$(openssl rand -hex 32)" JWT_ISSUER=logisticpro-test \
     JWT_AUDIENCE=logisticpro-test-web APP_ORIGIN="$TEST_FRONTEND_URL" \
-    RECOVERY_MODE=mailbox TRUST_PROXY='' exec node index.js
+    MAPS_PROVIDER=disabled RECOVERY_MODE=mailbox TRUST_PROXY='' exec node index.js
 ) >"$LP_TEST_DIR/api.log" 2>&1 &
 lp_test_api_pid=$!
 
@@ -74,3 +74,16 @@ kill "$(cat "$LP_TEST_DIR/mongo.pid")"
 ```
 
 Keep test mailboxes, browser logs and reports private. Dispose of the per-run directory after stopping the services. Git ignores generated test reports, screenshots, videos and logs. Versioned visual evidence lives under `docs/screenshots/`.
+
+## Phase 7 integration and browser verification
+
+Start the isolated replica set described in the [Phase 7 setup guide](phase7-demo.md). Use a different database name from the browser demo.
+
+```sh
+export TEST_HYBRID_MONGODB_URI="mongodb://127.0.0.1:27029/logisticpro_test_hybrid_$(openssl rand -hex 8)"
+npm --prefix Backend test
+```
+
+Keep `TEST_MONGODB_URI` and `RECOVERY_MAILBOX_DIR` set for the legacy backend cases. Alternatively, run just Phase 7 with `node --test Backend/test/hybrid.test.js`. The hybrid test uses its own API process and private mailbox. Set `TEST_HYBRID_API_PORT` to use a port other than 18712. Geoapify test responses are stubbed, so tests require zero provider credits.
+
+Repeat the [role walkthrough](phase7-demo.md#direct-delivery-and-deferred-dispatch) in independent Chrome sessions at desktop and mobile widths. Verify automatic status refresh, keyboard access to the filter and confirm controls, the planned route, reference verification, and visibility boundaries between hub managers. See the [Phase 7 report](../PHASE_7_REPORT.md) for recorded results and screenshots.

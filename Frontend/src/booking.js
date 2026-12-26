@@ -35,7 +35,9 @@ export const formatINR = (amountMinor) => new Intl.NumberFormat('en-IN', { style
 
 const statusLabels = {
     draft: 'Draft', created: 'Legacy order', confirmed: 'Confirmed', picked: 'Picked up',
-    intransit: 'In transit', delivered: 'Delivered', cancelled: 'Cancelled',
+    intransit: 'In transit', out_for_delivery: 'Out for delivery', at_origin: 'Received at origin hub',
+    dispatched: 'Dispatched from origin hub', intercity: 'In intercity transit', at_destination: 'Received at destination hub',
+    awaiting_assignment: 'Awaiting assignment', assigned: 'Assigned', last_mile_handover: 'Handed to last-mile agent', delivered: 'Delivered', cancelled: 'Cancelled',
     pending: 'Payment pending', collected: 'Cash collected', void: 'Payment voided'
 }
 export const statusLabel = (status) => statusLabels[status] || status

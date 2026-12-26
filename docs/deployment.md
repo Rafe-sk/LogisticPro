@@ -52,19 +52,24 @@ Set the values in the service’s **Environment** settings, or supply the initia
 | `NODE_ENV` | `production`. |
 | `HOST` | `0.0.0.0`. |
 | `PORT` | Use the platform-assigned value. |
-| `MONGODB_URI` | Completed Atlas URI from step 2, with the dedicated database name. |
+| `MONGODB_URI` | Atlas URI from step 2 for the dedicated database. The cluster must support MongoDB transactions. |
 | `APP_ORIGIN` | Exact canonical frontend origin, for example `https://staging.example.com`. Use the actual hostname and omit the trailing slash, path and query. |
 | `JWT_SECRET` | Fresh random value of at least 32 bytes. Generate one per environment with `openssl rand -hex 32` and store it in Render. |
 | `JWT_ISSUER` | Environment-specific label, such as `logisticpro-staging`. |
 | `JWT_AUDIENCE` | Environment-specific client label, such as `logisticpro-staging-web`. |
-| `RECOVERY_MODE` | `disabled`. Keep `RECOVERY_MAILBOX_DIR`, `RESEND_API_KEY` and `RECOVERY_FROM` unset for the initial deployment. |
+| `MAPS_PROVIDER`, `GEOAPIFY_API_KEY` | Use `geoapify` and a private Geoapify Free-plan key. Production requires these settings. |
+| `RECOVERY_MODE` | Start with `disabled` for a health-only bootstrap. Use `resend`, `RESEND_API_KEY` and verified `RECOVERY_FROM` to enable staff onboarding and password recovery in staging. |
 | `TRUST_PROXY` | Leave unset until the complete ingress chain and header normalization are verified. |
 
 If the frontend hostname is pending, use a controlled staging domain you intend to attach in step 7. When no staging hostname is available yet, `https://frontend-pending.invalid` allows a health-only bootstrap. Replace it with the real origin before sign-in or customer testing. A provisional origin value is configuration, so restrict staging ingress separately.
 
 After network access is configured, manually deploy the approved revision. Verify that the assigned Render HTTPS URL serves `GET /healthz` with HTTP 200 and `{"ready":true}`. Use the service dashboard and sanitized logs to diagnose missing configuration, SRV/TLS, database access or index failures. Production health has no `isolatedTest` marker. [Render Node version](https://render.com/docs/node-version)
 
+After approval, configure the free Geoapify project and enter the staging service coverage and lane records. See the [Geoapify configuration guide](phase7-demo.md#geoapify-free-plan-setup) and [database reference](database.md). The API checks the MongoDB topology and executes a transaction probe before accepting hybrid traffic.
+
 ## 6. Create the Vercel frontend project
+
+Set the optional `VITE_GEOAPIFY_TILE_KEY` to an origin-restricted Geoapify browser key for the tile layer. Store the private geocoding and routing key only in Render. Rebuild the frontend after changing the browser key.
 
 1. Import the approved GitHub repository and configure **Root Directory** as `Frontend`. Use the Vite preset and select **Node.js 24.x** in Build and Deployment settings. Ensure the initial environment is restricted to the approved staging audience.
 2. The [programmatic Vercel configuration](../Frontend/vercel.js) sets `npm ci` with the Cypress desktop download disabled, `npm run build`, and `dist`. Configure the upstream variable in the next step before deploying. A missing or malformed value fails configuration evaluation.
@@ -104,20 +109,21 @@ A Vercel staging gate alone only protects Vercel traffic. Before inviting tester
 ## 11. Verify hosted role and ownership restrictions
 
 - Use two controlled customer accounts to check that one cannot open or cancel the other’s private order through REST. GraphQL should reject requests for another customer’s account and order data. Verify a customer receives 403 from the agent-only API.
-- Once the approved operator mechanism is available, provision two distinct synthetic agents and assign a confirmed synthetic shipment to one. Verify only the assigned agent sees it and can transition it. Confirm the unassigned agent cannot update it. Record pickup, transit and delivery with simulated COD collection, then verify the public timeline and customer payment status.
-- The existing operator CLI is restricted to disposable loopback test databases. Until hosted operations have been separately approved and verified, use the local agent walkthrough or screenshots.
+- Provision the administrator with `node scripts/operations.js provision-admin EMAIL` in an operator-controlled environment with access to the staging database and API settings. Supply the password via stdin from a private terminal or approved secret mechanism. The command creates a new account and records the provisioning audit event.
+- Configure staging’s private mail provider, then invite staff through **Riders** and **Hub managers**. Use receiving mailboxes controlled by the test team. Verify role isolation and cross-hub refusal, disable an account, and check that its existing browser session loses access.
+- Run the direct, deferred dispatch and intercity scenarios in the [role walkthrough](phase7-demo.md) using addresses and routes authorized for the staging network. Verify live provider responses, planned route attribution and the public tracking disclosure boundary.
 
 ### Hosted demonstration and retention
 
-Use a separately reviewed one-off operator job or deployment seed with audited execution, a named operator and short-lived, narrowly scoped credentials. Approve a fixed list of fictional accounts, shipment IDs and expiry dates before execution. Keep trusted role provisioning under server control. Reuse the booking service’s confirmed-and-unassigned checks for assignment. Require a restricted execution environment, a dry-run summary and an audit entry for each change. Keep this mechanism off the public API and outside the test-only CLI.
+Use short-lived operator credentials and a separate staging database. Approve the staging test identities and the data retention window before running fixtures.
 
-Use example.test email addresses and fictional contact details. Keep the portfolio disclaimer visible and explain that COD entries are simulated. Keep staging behind a verified access gate until a synthetic-only data policy can be enforced. Application forms currently accept ordinary input, so open registration requires a separately approved privacy and abuse-control plan.
+Use fictional contact details and controlled test mailboxes for staging invitations. Use example.test email addresses for isolated mailbox verification. Keep the portfolio disclaimer visible and explain that COD entries are simulated. Keep staging behind a verified access gate until a synthetic-only data policy can be enforced. Application forms currently accept ordinary input, so open registration requires a separately approved privacy and abuse-control plan.
 
 For a small guided demo, set a **30-day** maximum for fixture accounts, drafts, saved addresses and bookings. Review fixtures weekly, expire operator access at the end of each session and revoke sign-in sessions for retired accounts. Assign an owner to review and approve a cleanup that verifies the fixture database and the exact fixture set, accounts for related records and aligns backups with the retention policy. This phase defines the policy. Cleanup remains an operator responsibility until a separately reviewed mechanism exists.
 
 ## 12. Review GitHub Actions results
 
-Open **Actions → LogisticPro CI** for the exact candidate revision. Require both jobs to pass. The frontend job runs the locked install, ESLint and build. The backend uses a disposable MongoDB service and private mailbox. Keep browser suites and JMeter on isolated local environments. Record the first hosted CI result in the release evidence before promoting the revision. [GitHub Actions for Node.js](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs)
+Open **Actions → LogisticPro CI** for the exact candidate revision. Require both jobs to pass. The frontend job runs the locked install, ESLint and build. The backend uses disposable standalone and replica-set MongoDB instances and a private mailbox. Keep browser suites and JMeter on isolated local environments. Record the first hosted CI result in the release evidence before promoting the revision. [GitHub Actions for Node.js](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs)
 
 ## 13. Publish the verified live URL
 

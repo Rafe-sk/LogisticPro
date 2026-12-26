@@ -1,3 +1,4 @@
+import { workspaceHome } from '../logistics.js'
 import { ClipboardList, PackageCheck, Truck, ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth.js'
@@ -39,6 +40,6 @@ export default function Home() {
         </section>
       </div>
     </main>
-    <footer className={s.footer}><div className={`${ui.wrap} ${s.bar}`}><Logo /><p className={ui.muted}>Logistics portfolio demonstration.</p><nav aria-label="Footer"><a href="#workflow">How it works</a><a href="#tracking">Tracking</a><Link to={user ? (user.role === 'delivery agent' ? '/agent' : '/dashboard') : '/login'}>{user ? 'Workspace' : 'Sign in'}</Link></nav></div></footer>
+    <footer className={s.footer}><div className={`${ui.wrap} ${s.bar}`}><Logo /><p className={ui.muted}>Logistics portfolio demonstration.</p><nav aria-label="Footer"><a href="#workflow">How it works</a><a href="#tracking">Tracking</a><Link to={user ? workspaceHome(user.role) : '/login'}>{user ? 'Workspace' : 'Sign in'}</Link></nav></div></footer>
   </div>
 }

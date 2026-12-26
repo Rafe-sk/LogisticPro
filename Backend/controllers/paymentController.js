@@ -13,8 +13,8 @@ export function paymentView(order) {
 }
 
 export async function createPayment(req, res) {
-    const { orderID, paymentMethod, revision } = fields(req.body, ['orderID', 'paymentMethod', 'revision'])
-    const { order, confirmed } = await confirmBooking(req.principal, orderID, revision, paymentMethod)
+    const { orderID, paymentMethod, revision, planReference } = fields(req.body, ['orderID', 'paymentMethod', 'revision', 'planReference'])
+    const { order, confirmed } = await confirmBooking(req.principal, orderID, revision, paymentMethod, planReference)
     res.status(confirmed ? 201 : 200).json({ order: customerOrder(order) })
 }
 

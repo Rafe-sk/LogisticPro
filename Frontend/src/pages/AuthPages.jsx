@@ -1,3 +1,4 @@
+import { workspaceHome } from '../logistics.js'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
@@ -46,11 +47,12 @@ export function Login() {
   const { busy, error, submit } = useSubmission()
   async function signIn(data) {
     const { user } = await loginWithEmailAndPassword(data.get('email'), data.get('password'))
+    if (user.role !== 'user') return navigate(workspaceHome(user.role), { replace: true })
     if (location.state?.createOrder || new URLSearchParams(location.search).get('redirect') === 'order') {
       return navigate(await startOrder(), { replace: true })
     }
     const from = location.state?.from
-    navigate(from?.pathname?.startsWith('/') && !from.pathname.startsWith('//') ? from : user.role === 'delivery agent' ? '/agent' : '/home', { replace: true })
+    navigate(from?.pathname?.startsWith('/') && !from.pathname.startsWith('//') ? from : user.role === 'user' ? '/home' : workspaceHome(user.role), { replace: true })
   }
   return <AuthLayout title="Welcome back" intro="Sign in to manage your shipments.">
     <form className={s.form} onSubmit={(event) => submit(event, signIn)}>
@@ -94,7 +96,7 @@ export function ProfileSetup() {
         <Field label="Full name" id="profile-name" name="name" autoComplete="name" required />
         <Field label="Phone number" id="profile-phone" name="phone" type="tel" autoComplete="tel" required />
         <Field label="Email address" value={user.email} readOnly />
-        <Field label="Account role" id="profile-role" value={user.role === 'delivery agent' ? 'Delivery agent' : 'User / Customer'} readOnly />
+        <Field label="Account role" id="profile-role" value="User / Customer" readOnly />
         <Field label="Street address" name="address" multiline autoComplete="street-address" full />
         <Field label="City" name="city" autoComplete="address-level2" />
         <Field label="Postal code" name="pincode" pattern="[0-9]{6}" inputMode="numeric" autoComplete="postal-code" />

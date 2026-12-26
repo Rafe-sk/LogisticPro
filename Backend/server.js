@@ -22,6 +22,10 @@ import parcelRouter from './routes/parcelRoute.js'
 import agentRouter from './routes/agentRoute.js'
 import paymentRouter from './routes/paymentRoute.js'
 
+import { operationsRouter } from './routes/operationsRoute.js'
+import { initOperations } from './services/operations.js'
+import { startDispatch, stopDispatch } from './services/dispatch.js'
+
 export async function start() {
     const app = express()
     const server = createServer({
@@ -104,10 +108,12 @@ export async function start() {
     app.use('/parcel', parcelRouter)
     app.use('/payment', paymentRouter)
     app.use('/agent', agentRouter)
+    app.use('/ops', operationsRouter)
 
     let started = false
     try {
         await connectDB()
+        await initOperations()
         await apollo.start()
         started = true
         app.use('/graphql', graphqlRequest, requireAuth, rateLimit('graphql-user', 60, 1, (req) => req.principal.userid),
@@ -116,6 +122,7 @@ export async function start() {
         app.use(errorHandler)
         server.listen(config.port, config.host)
         await once(server, 'listening')
+        startDispatch()
     } catch (error) {
         if (started && server.listening) await apollo.stop().catch(() => {})
         await closeDB().catch(() => {})
@@ -137,6 +144,7 @@ export async function start() {
             process.exitCode = 1
         }
         try {
+            await stopDispatch()
             await closeDB()
         } catch {
             console.error('Database shutdown failed')

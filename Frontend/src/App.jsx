@@ -10,6 +10,8 @@ import ui from './components/UI.module.css'
 import { ForgotPassword, Login, ProfileSetup, Register, ResetPassword } from './pages/AuthPages.jsx'
 import { Pickup, Delivery, Parcel, Payment } from './pages/BookingPages.jsx'
 import { Addresses, Dashboard, Orders, Profile } from './pages/CustomerPages.jsx'
+import AdminWorkspace from './pages/AdminWorkspace.jsx'
+import HubWorkspace from './pages/HubWorkspace.jsx'
 import AgentDashboard from './pages/AgentDashboard.jsx'
 import OrderDetails from './pages/OrderDetails.jsx'
 import Home from './pages/Home.jsx'
@@ -29,18 +31,30 @@ export default function App() {
     <Route path="/forgot-password" element={<ForgotPassword />} />
     <Route path="/reset-password" element={<ResetPassword />} />
     <Route element={<ProtectedRoute />}>
-      <Route path="/profileSetup" element={<ProfileSetup />} />
+      <Route element={<ProtectedRoute roles={['user']} />}>
+        <Route path="/profileSetup" element={<ProfileSetup />} />
+      </Route>
       <Route element={<Workspace />}>
-        <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/profile" element={<Profile />} />
-        <Route path="/orders" element={<Orders />} />
-        <Route path="/orders/:orderID" element={<OrderDetails />} />
-        <Route path="/addresses" element={<Addresses />} />
-        <Route path="/agent" element={<AgentDashboard />} />
-        <Route path="/pickup" element={<BookingStep step="pickup" component={Pickup} />} />
-        <Route path="/delivery" element={<BookingStep step="delivery" component={Delivery} />} />
-        <Route path="/parcel" element={<BookingStep step="parcel" component={Parcel} />} />
-        <Route path="/payment" element={<BookingStep step="payment" component={Payment} />} />
+        <Route element={<ProtectedRoute roles={['admin']} />}>
+          <Route path="/admin/:section?" element={<AdminWorkspace />} />
+        </Route>
+        <Route element={<ProtectedRoute roles={['hub manager']} />}>
+          <Route path="/hub" element={<HubWorkspace />} />
+        </Route>
+        <Route element={<ProtectedRoute roles={['delivery agent']} />}>
+          <Route path="/agent" element={<AgentDashboard />} />
+        </Route>
+        <Route element={<ProtectedRoute roles={['user']} />}>
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/orders" element={<Orders />} />
+          <Route path="/orders/:orderID" element={<OrderDetails />} />
+          <Route path="/addresses" element={<Addresses />} />
+          <Route path="/pickup" element={<BookingStep step="pickup" component={Pickup} />} />
+          <Route path="/delivery" element={<BookingStep step="delivery" component={Delivery} />} />
+          <Route path="/parcel" element={<BookingStep step="parcel" component={Parcel} />} />
+          <Route path="/payment" element={<BookingStep step="payment" component={Payment} />} />
+        </Route>
       </Route>
     </Route>
   </Routes></BrowserRouter>

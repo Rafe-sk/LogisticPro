@@ -27,3 +27,7 @@ services:
         sync: false
       - key: RECOVERY_MODE
         value: disabled
+      - key: MAPS_PROVIDER
+        value: geoapify
+      - key: GEOAPIFY_API_KEY
+        sync: false

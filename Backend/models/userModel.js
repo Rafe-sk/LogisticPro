@@ -23,10 +23,18 @@ const userSchema = new mongoose.Schema({
     },
     role: {
         type: String,
-        enum: ['user', 'delivery agent'],
+        enum: ['user', 'delivery agent', 'admin', 'hub manager'],
         default: 'user',
     },
     roleAssignedByServer: { type: Boolean, default: false, select: false },
+    access: { type: String, enum: ['active', 'inactive', 'suspended'], default: 'active' },
+    agent: {
+        online: Boolean, areas: [String], vehicle: { type: String, enum: ['bike', 'car', 'van', 'truck'] },
+        capacity: Number, idleSince: Date,
+        location: { point: { type: [Number], default: undefined }, at: Date }
+    },
+    managedHubs: [String],
+    setupPending: Boolean,
     address:{
         type: String,
         maxlength: 500,

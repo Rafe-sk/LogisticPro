@@ -56,7 +56,7 @@ export default defineConfig({
           const env = {
             ...process.env, NODE_ENV: 'test', MONGODB_URI: mongoUri, APP_ORIGIN: origin, HOST: '127.0.0.1',
             JWT_SECRET: randomBytes(32).toString('hex'), JWT_ISSUER: 'test-operator',
-            JWT_AUDIENCE: 'test-operator', RECOVERY_MODE: 'disabled'
+            JWT_AUDIENCE: 'test-operator', RECOVERY_MODE: 'disabled', MAPS_PROVIDER: 'disabled'
           }
           const run = (args) => promisify(execFile)(process.execPath, ['scripts/shipments.js', ...args], { cwd, env })
           await run(['provision', syntheticEmail(email)])

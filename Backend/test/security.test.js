@@ -74,7 +74,7 @@ before(async () => {
         env: {
             ...process.env, NODE_ENV: 'test', MONGODB_URI: mongoUri, PORT: String(port), HOST: '127.0.0.1',
             JWT_SECRET: key, JWT_ISSUER: issuer, JWT_AUDIENCE: audience,
-            APP_ORIGIN: origin, RECOVERY_MODE: 'mailbox', TRUST_PROXY: ''
+            APP_ORIGIN: origin, RECOVERY_MODE: 'mailbox', TRUST_PROXY: '', MAPS_PROVIDER: 'disabled'
         },
         stdio: ['ignore', 'ignore', 'inherit']
     })

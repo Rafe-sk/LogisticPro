@@ -1,9 +1,13 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import Order from '../models/orderModel.js'
 import { HttpError } from './http.js'
 import { ownedOrder } from './orders.js'
 import { oneOf, parcelMeasurement } from './validation.js'
+
+import { cancelHybrid, wakeDispatch } from './dispatch.js'
+import { operation, record, role, hybridEnabled } from './operations.js'
+import { planShipment, plannedView } from './planning.js'
 
 export const workflowVersion = 1
 export const agentNext = Object.freeze({ confirmed: 'picked', picked: 'intransit', intransit: 'delivered' })
@@ -15,7 +19,8 @@ export const nextStep = (order) => !order.pickup ? 'pickup' : !order.delivery ? 
 export function customerOrder(order) {
     const { orderID, status, revision, trackingReference, pickup, delivery, parcel, payment, events, createdAt } = order
     return { orderID, status, revision, trackingReference, pickup, delivery, parcel, payment, events: events || [], createdAt,
-        legacy: order.workflowVersion !== workflowVersion, canCancel: cancellable(order),
+        logistics: order.logistics ? plannedView(order.logistics) : undefined,
+        mapsAvailable: hybridEnabled, legacy: order.workflowVersion !== workflowVersion, canCancel: cancellable(order),
         nextStep: mutable(order) ? nextStep(order) : null }
 }
 
@@ -29,6 +34,7 @@ const conflict = () => new HttpError(409, 'This draft changed. Reload it before 
 const change = (filter, update) => Order.findOneAndUpdate(filter, update, { returnDocument: 'after', runValidators: true })
 
 export async function openBooking(principal, requestId) {
+    role(principal, 'user')
     const owner = { userid: principal.userid }
     if (requestId !== undefined && (typeof requestId !== 'string' ||
         !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId))) {
@@ -69,6 +75,7 @@ export async function openBooking(principal, requestId) {
 }
 
 export async function saveStage(principal, orderID, field, data, revision) {
+    role(principal, 'user')
     const order = await ownedOrder(principal, orderID)
     if (!mutable(order)) throw new HttpError(409, 'Only active drafts can be edited')
     if (revision !== undefined) checkRevision(revision)
@@ -120,43 +127,83 @@ function event(status, principal, actorRole, at = new Date()) {
     return { status, at, actorId: principal.userid, actorRole }
 }
 
-export async function confirmBooking(principal, orderID, revision, method) {
+function planReference(plan) {
+    return createHash('sha256').update(JSON.stringify([
+        plan.networkVersion, plan.logistics.provider, plan.logistics.type, plan.logistics.lane
+    ])).digest('hex')
+}
+
+export async function quoteHybrid(order) {
+    const quote = quoteBooking(order)
+    const plan = await planShipment(order)
+    return { ...quote, ...(plan ? { logistics: plannedView(plan.logistics), planReference: planReference(plan) } : {}) }
+}
+
+export async function confirmBooking(principal, orderID, revision, method, expectedPlan) {
+    role(principal, 'user')
     oneOf(method, ['COD'], 'payment method')
     checkRevision(revision)
     const order = await ownedOrder(principal, orderID)
     const alreadyBooked = (record) => record.workflowVersion === workflowVersion && record.payment &&
-        ['confirmed', 'picked', 'intransit', 'delivered'].includes(record.status)
+        !['draft', 'cancelled'].includes(record.status)
     if (alreadyBooked(order)) return { order, confirmed: false }
     const quote = quoteBooking(order)
     if (revision !== order.revision) throw conflict()
+    const plan = await planShipment(order)
+    if (expectedPlan !== undefined && (!plan || expectedPlan !== planReference(plan))) {
+        throw new HttpError(409, 'The delivery plan changed. Review the updated quote before confirming.')
+    }
     const at = new Date()
-    const updated = await change({ _id: order._id, userid: principal.userid, status: 'draft', revision,
-        pickup: { $exists: true }, delivery: { $exists: true }, parcel: { $exists: true } }, {
+    const filter = { _id: order._id, userid: principal.userid, status: 'draft', revision,
+        pickup: { $exists: true }, delivery: { $exists: true }, parcel: { $exists: true } }
+    const update = {
         $set: {
             status: 'confirmed', trackingReference: 'TRK' + randomBytes(16).toString('hex'),
             payment: { method, status: 'pending', amountMinor: quote.amountMinor, currency: quote.currency,
-                pricingVersion: quote.pricingVersion, recordedAt: at }
+                pricingVersion: quote.pricingVersion, recordedAt: at, ...(plan ? { collectionPoint: 'delivery' } : {}) },
+            ...(plan ? { logistics: plan.logistics } : {})
         },
         $unset: { openDraft: '' }, $inc: { revision: 1 },
-        $push: { events: event('confirmed', principal, 'customer', at) }
-    })
-    if (updated) return { order: updated, confirmed: true }
+        $push: { events: { $each: [event('confirmed', principal, 'customer', at),
+            ...(plan ? [event('awaiting_assignment', principal, 'customer', at)] : [])] } }
+    }
+    const updated = plan ? await operation(principal, async (session, settings) => {
+        if (settings.networkVersion !== plan.networkVersion) throw new HttpError(409, 'The service network changed. Review the shipment again.')
+        const confirmed = await Order.findOneAndUpdate(filter, update, { session, returnDocument: 'after', runValidators: true })
+        if (confirmed) await record(session, principal, 'shipment.confirmed', orderID, { type: plan.logistics.type })
+        return confirmed
+    }) : await change(filter, update)
+    if (updated) {
+        if (plan?.logistics.type === 'direct') wakeDispatch()
+        return { order: updated, confirmed: true }
+    }
     const latest = await ownedOrder(principal, orderID)
     if (alreadyBooked(latest)) return { order: latest, confirmed: false }
     throw conflict()
 }
 
 export async function cancelBooking(principal, orderID) {
+    role(principal, 'user')
     const order = await ownedOrder(principal, orderID)
     if (order.workflowVersion === workflowVersion && order.status === 'cancelled') return order
+    if (order.logistics) return cancelHybrid(principal, orderID)
     if (!cancellable(order)) throw new HttpError(409, 'Only drafts or confirmed shipments awaiting pickup can be cancelled')
     const set = { status: 'cancelled' }
     if (order.status === 'confirmed') set['payment.status'] = 'void'
-    const updated = await change({ _id: order._id, userid: principal.userid, status: order.status }, {
+    const filter = { _id: order._id, userid: principal.userid, status: order.status, 'logistics.type': { $exists: false } }
+    const update = {
         $set: set, $unset: { openDraft: '' }, $inc: { revision: 1 },
         $push: { events: event('cancelled', principal, 'customer') }
-    })
-    if (updated) return updated
+    }
+    const updated = hybridEnabled ? await operation(principal, async (session) => {
+        const cancelled = await Order.findOneAndUpdate(filter, update, { session, returnDocument: 'after', runValidators: true })
+        if (cancelled) await record(session, principal, 'shipment.cancelled', orderID)
+        return cancelled
+    }) : await change(filter, update)
+    if (updated) {
+        wakeDispatch()
+        return updated
+    }
     const latest = await ownedOrder(principal, orderID)
     if (latest.status === 'cancelled') return latest
     throw new HttpError(409, 'Shipment status changed. Reload before cancelling.')
@@ -179,7 +226,7 @@ export function agentOrder(order) {
 
 export async function assignedOrders(principal, { limit, offset }) {
     requireAgent(principal)
-    return Order.find({ agentId: principal.userid, workflowVersion }).sort(sortByRecent).skip(offset).limit(limit)
+    return Order.find({ workflowVersion, $or: [{ agentId: principal.userid }, { 'logistics.assignments.agent': principal.userid }] }).sort(sortByRecent).skip(offset).limit(limit)
 }
 
 export async function advanceShipment(principal, orderID, status, codCollected) {
@@ -188,7 +235,7 @@ export async function advanceShipment(principal, orderID, status, codCollected) 
     if (status === 'delivered' ? codCollected !== true : codCollected !== undefined) {
         throw new HttpError(400, 'Confirm cash collection only when marking a shipment delivered')
     }
-    const filter = { orderID, agentId: principal.userid, workflowVersion }
+    const filter = { orderID, agentId: principal.userid, workflowVersion, 'logistics.type': { $exists: false } }
     const order = await Order.findOne(filter)
     if (!order) throw new HttpError(404, 'Assigned shipment not found')
     if (order.status === status) return order
@@ -204,21 +251,25 @@ export async function advanceShipment(principal, orderID, status, codCollected) 
     const updated = await change({ ...filter, status: order.status }, {
         $set: set, $inc: { revision: 1 }, $push: { events: event(status, principal, 'agent', at) }
     })
-    if (updated) return updated
+    if (updated) {
+        if (status === 'delivered') wakeDispatch()
+        return updated
+    }
     const latest = await Order.findOne({ orderID, agentId: principal.userid, workflowVersion })
     if (latest?.status === status) return latest
     throw new HttpError(409, 'Shipment status changed. Refresh the dashboard.')
 }
 
 export async function assignShipment(orderID, agent) {
+    if (hybridEnabled) throw new HttpError(409, 'Use the hybrid admin workspace for new assignments')
     if (agent.role !== 'delivery agent' || !agent.roleAssignedByServer) {
         throw new HttpError(400, 'Select a provisioned delivery agent')
     }
-    const updated = await change({ orderID, workflowVersion, status: 'confirmed', agentId: { $exists: false } }, {
+    const updated = await change({ orderID, workflowVersion, status: 'confirmed', 'logistics.type': { $exists: false }, agentId: { $exists: false } }, {
         $set: { agentId: String(agent._id), assignedAt: new Date() }
     })
     if (updated) return updated
-    const existing = await Order.findOne({ orderID, workflowVersion, agentId: String(agent._id), status: 'confirmed' })
+    const existing = await Order.findOne({ orderID, workflowVersion, agentId: String(agent._id), status: 'confirmed', 'logistics.type': { $exists: false } })
     if (existing) return existing
     throw new HttpError(409, 'Shipment must be confirmed and unassigned')
 }

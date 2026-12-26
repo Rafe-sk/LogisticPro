@@ -40,7 +40,15 @@ if (!['disabled', 'mailbox', 'resend'].includes(recoveryMode) ||
     invalidConfig('Invalid recovery configuration')
 }
 
+const mapsProvider = env.MAPS_PROVIDER || 'disabled'
+if (!['disabled', 'demo', 'geoapify'].includes(mapsProvider) ||
+    (production && mapsProvider !== 'geoapify') ||
+    (mapsProvider === 'geoapify' && !env.GEOAPIFY_API_KEY)) {
+    invalidConfig('Invalid maps configuration')
+}
+
 export const config = {
+    mapsProvider, geoapifyKey: env.GEOAPIFY_API_KEY,
     production, testing, origin: origin.origin, recoveryMode,
     mailboxDir: env.RECOVERY_MAILBOX_DIR,
     resendKey: env.RESEND_API_KEY,

@@ -12,7 +12,7 @@ const cookieOptions = { httpOnly: true, secure: config.production, sameSite: 'la
 const sessionSeconds = 30 * 60
 
 export function publicUser(user) {
-    return { userid: String(user._id), email: user.email, name: user.name || '', role: user.roleAssignedByServer && user.role === 'delivery agent' ? 'delivery agent' : 'user' }
+    return { userid: String(user._id), email: user.email, name: user.name || '', role: user.roleAssignedByServer && ['delivery agent', 'admin', 'hub manager'].includes(user.role) ? user.role : 'user' }
 }
 
 export async function createSession(res, user) {
@@ -50,10 +50,10 @@ export async function getPrincipal(req) {
         !Number.isInteger(payload.version)) return null
     const [session, user] = await Promise.all([
         Session.exists({ _id: payload.jti, user: payload.sub, expiresAt: { $gt: new Date() } }),
-        User.findById(payload.sub).select('email name role +roleAssignedByServer +sessionVersion').lean()
+        User.findById(payload.sub).select('email name role access +roleAssignedByServer +sessionVersion').lean()
     ])
-    if (!session || !user || (user.sessionVersion || 0) !== payload.version) return null
-    return { ...publicUser(user), jti: payload.jti, expiresAt: new Date(payload.exp * 1000) }
+    if (!session || !user || (user.access && user.access !== 'active') || (user.sessionVersion || 0) !== payload.version) return null
+    return { ...publicUser(user), jti: payload.jti, version: payload.version, expiresAt: new Date(payload.exp * 1000) }
 }
 
 export const requireAuth = async (req, res, next) => {

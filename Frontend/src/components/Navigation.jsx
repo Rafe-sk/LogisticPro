@@ -1,3 +1,4 @@
+import { workspaceHome } from '../logistics.js'
 import { useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
@@ -10,7 +11,7 @@ import ui from './UI.module.css'
 function Navigation() {
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
-  const workspace = user?.role === 'delivery agent' ? '/agent' : '/dashboard'
+  const workspace = workspaceHome(user?.role)
   const links = <nav className={s.links} aria-label="Public navigation">
     <a href="/#tracking">Track shipment</a><a href="/#workflow">How it works</a>
   </nav>
