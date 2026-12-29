@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: logisticpro-api
+    runtime: node
+    rootDir: Backend
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node index.js
+    healthCheckPath: /healthz
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: NODE_VERSION
+        value: '24.x'
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: MONGODB_URI
+        sync: false
+      - key: APP_ORIGIN
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_ISSUER
+        sync: false
+      - key: JWT_AUDIENCE
+        sync: false
+      - key: RECOVERY_MODE
+        value: disabled
+      - key: MAPS_PROVIDER
+        value: geoapify
+      - key: GEOAPIFY_API_KEY
+        sync: false

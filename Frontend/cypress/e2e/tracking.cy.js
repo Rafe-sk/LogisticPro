@@ -1,27 +1,23 @@
 // Cypress E2E: Tracking flow
-const TEST_PASSWORD = 'Test@1234'
+const TEST_PASSWORD = `Test-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
 describe('Tracking Flow', () => {
-  const TEST_EMAIL = `cypress_tracking_${Date.now()}@mailtest.com`
+  const TEST_EMAIL = `cypress_tracking_${crypto.randomUUID()}@example.test`
   const TEST_USER = { name: 'Tracker', phone: '9009009000' }
-
-  before(() => {
-    cy.task('deleteUserByEmail', TEST_EMAIL)
-  })
 
   it('creates an order and verifies tracking results page', () => {
     // Register + profile
     cy.visit('/register')
     cy.get("input[name='email']").type(TEST_EMAIL)
-    cy.get("input[name='password']").type(TEST_PASSWORD)
+    cy.get("input[name='password']").type(TEST_PASSWORD, { log: false })
     cy.get('#register-btn').click()
     cy.get("input[name='name']").type(TEST_USER.name)
     cy.get("input[name='phone']").type(TEST_USER.phone)
-    cy.get("select[name='role']").select('user')
+    cy.get('#profile-role').should('have.value', 'User / Customer')
     cy.get('#profile-submit').click()
 
     // Create order and go through wizard (fill minimal required fields)
-    cy.get('#hero-create-order').click()
+    cy.get('#dashboard-create-order').click()
     cy.get('#pickup-contact').type('9000000001')
     cy.get('#pickup-address').type('1 Track Ln')
     cy.get('#pickup-city').type('City')
@@ -39,20 +35,17 @@ describe('Tracking Flow', () => {
     cy.get('#parcel-weight').type('0.5')
     cy.get('#parcel-next-btn').click()
 
-    // On payment page, capture Order ID from the Order Summary row labelled "Order ID"
-    cy.contains('Order ID').parent().find('span').last().should('not.contain', '—').invoke('text').then((orderID) => {
-      const id = orderID.trim()
-      // Go home and use tracking form
-      cy.visit('/home')
-      cy.get('input[placeholder="Order ID"]').type(id)
-      cy.contains('button', /^TRACK$/).click()
+    cy.get('#submit-payment-btn').should('be.enabled').click()
+    cy.contains('a', /^TRK[a-f0-9]{32}$/).invoke('text').then((reference) => {
+      cy.request('POST', '/api/user/logout')
+      cy.visit('/')
+      cy.get('input[placeholder="Tracking reference"]').type(reference)
+      cy.contains('button', 'Track shipment').click()
       cy.url().should('include', '/tracking')
-      cy.contains(id).should('be.visible')
-      cy.contains('Status').should('be.visible')
+      cy.contains(reference).should('be.visible')
+      cy.contains('section[aria-label="Tracking reference and status"] span', /^Confirmed$/).should('be.visible')
+      cy.contains('Shipment history').should('be.visible')
     })
   })
 
-  after(() => {
-    cy.task('deleteUserByEmail', TEST_EMAIL)
-  })
 })

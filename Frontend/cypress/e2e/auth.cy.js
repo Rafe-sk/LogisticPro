@@ -1,23 +1,6 @@
-/**
- * LogisticPro — Cypress Auth E2E Tests
- * ======================================
- * Tests (mirrors the Selenium AuthTest.java):
- *   1. testSignupAndProfileSetup — Registers, completes ProfileSetup, verifies MongoDB
- *   2. testLogin                 — Logs in with same credentials, verifies redirect to /home
- *
- * Prerequisites:
- *   - Frontend running : npm run dev   (http://localhost:5173)
- *   - Backend  running : npm start     (http://localhost:8000)
- *   - MongoDB  running : localhost:27017
- *
- * Run:
- *   npx cypress run          (headless)
- *   npx cypress open         (interactive GUI)
- */
-
-// ─── Shared credentials (unique per spec run) ─────────────────────────────────
-const TEST_EMAIL    = `cypress_${Date.now()}@mailtest.com`
-const TEST_PASSWORD = 'Test@1234'
+// Verify signup and profile persistence, plus return to a protected route after login.
+const TEST_EMAIL    = `cypress_${crypto.randomUUID()}@example.test`
+const TEST_PASSWORD = `Test-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
 const PROFILE = {
   name   : 'Cypress Tester',
@@ -29,12 +12,6 @@ const PROFILE = {
   state  : 'Maharashtra',
 }
 
-// ─── Cleanup any leftover record before the suite ────────────────────────────
-before(() => {
-  cy.task('deleteUserByEmail', TEST_EMAIL)
-})
-
-// ─── Test suite ───────────────────────────────────────────────────────────────
 describe('Auth Flow', () => {
 
   // ── Test 1: Register + ProfileSetup + MongoDB verify ─────────────────────
@@ -42,23 +19,23 @@ describe('Auth Flow', () => {
 
     // 1. Open Register page
     cy.visit('/register')
-    cy.contains('h2', 'Create account').should('be.visible')
+    cy.contains('h1', 'Create account').should('be.visible')
 
     // 2. Fill email + password
     cy.get("input[name='email']").type(TEST_EMAIL)
-    cy.get("input[name='password']").type(TEST_PASSWORD)
+    cy.get("input[name='password']").type(TEST_PASSWORD, { log: false })
 
     // 3. Click Create Account (id=register-btn)
     cy.get('#register-btn').click()
 
     // 4. Should redirect to /profileSetup
     cy.url().should('include', '/profileSetup')
-    cy.contains('h2', 'Profile').should('be.visible')
+    cy.contains('h1', 'Complete your profile').should('be.visible')
 
     // 5. Fill profile form
     cy.get("input[name='name']").type(PROFILE.name)
     cy.get("input[name='phone']").type(PROFILE.phone)
-    cy.get("select[name='role']").select(PROFILE.role)
+    cy.get('#profile-role').should('have.value', 'User / Customer')
     cy.get("textarea[name='address']").type(PROFILE.address)
     cy.get("input[name='city']").type(PROFILE.city)
     cy.get("input[name='pincode']").type(PROFILE.pincode)
@@ -68,7 +45,7 @@ describe('Auth Flow', () => {
     cy.get('#profile-submit').scrollIntoView().click()
 
     // 7. Wait for backend to write, then verify MongoDB
-    cy.wait(2000)
+    cy.url().should('include', '/dashboard')
     cy.task('findUserByEmail', TEST_EMAIL).then((user) => {
       expect(user, `User ${TEST_EMAIL} not found in MongoDB`).to.not.be.null
       expect(user.name).to.equal(PROFILE.name)
@@ -81,22 +58,26 @@ describe('Auth Flow', () => {
   })
 
   // ── Test 2: Login ─────────────────────────────────────────────────────────
-  it('logs in with email/password and redirects to /home', () => {
+  it('returns to a protected route after signing in', () => {
 
-    // 1. Open Login page (now at /login — / is the public home page)
-    cy.visit('/login')
-    cy.contains('h2', 'Welcome back').should('be.visible')
+    const email = `cypress-login-${crypto.randomUUID()}@example.test`
+    cy.request({ method: 'POST', url: '/api/user/register', log: false, followRedirect: false,
+      body: { email, password: TEST_PASSWORD } })
+    cy.clearCookies()
+    cy.visit('/dashboard')
+    cy.location('pathname').should('equal', '/login')
+    cy.contains('h1', 'Welcome back').should('be.visible')
 
-    // 2. Fill credentials (same email/password from Test 1)
-    cy.get("input[name='email']").type(TEST_EMAIL)
-    cy.get("input[name='password']").type(TEST_PASSWORD)
+    // 2. Sign in with the account created for this test
+    cy.get("input[name='email']").type(email)
+    cy.get("input[name='password']").type(TEST_PASSWORD, { log: false })
 
     // 3. Click Sign In (id=login-btn)
     cy.get('#login-btn').click()
 
-    // 4. Should redirect to /home
-    cy.url().should('include', '/home')
-    cy.log('✅ Logged in and redirected to /home')
+    // 4. The customer returns to the protected destination
+    cy.location('pathname').should('equal', '/dashboard')
+    cy.contains('h1', 'Your shipment overview').should('be.visible')
   })
 
 })

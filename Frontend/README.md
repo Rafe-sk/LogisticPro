@@ -1,8 +1,3 @@
-# React + Vite
+# LogisticPro frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+The React, Vite and CSS Modules application uses the backend session endpoint and an HttpOnly cookie. Vite proxies `/api` during local development and preview. Use `Frontend/.env.example` to change the proxy target, and see the [project setup](../README.md) for local development and isolated Cypress tests.

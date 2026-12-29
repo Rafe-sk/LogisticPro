@@ -1,18 +1,17 @@
 package com.logisticpro;
 
 import org.openqa.selenium.By;
-import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.support.ui.ExpectedConditions;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
 public class CreateOrderTest extends BaseTest {
 
-    private final String TEST_EMAIL = "selenium_order_" + System.currentTimeMillis() + "@mailtest.com";
-    private final String TEST_PASSWORD = "Test@1234";
+    private final String TEST_EMAIL = "selenium_order_" + java.util.UUID.randomUUID() + "@example.test";
+    private final String TEST_PASSWORD = java.util.UUID.randomUUID().toString();
 
     @Test
-    public void testCreateOrderFullFlow() throws InterruptedException {
+    public void testCreateOrderFullFlow() {
         // Register user and complete profile using same steps as AuthTest
         driver.get(FRONTEND_URL + "/register");
 
@@ -23,21 +22,16 @@ public class CreateOrderTest extends BaseTest {
 
         wait.until(ExpectedConditions.visibilityOfElementLocated(By.cssSelector("input[name='name']"))).sendKeys("Selenium Orderer");
         driver.findElement(By.cssSelector("input[name='phone']")).sendKeys("9009009000");
-        driver.findElement(By.cssSelector("select[name='role']")).sendKeys("user");
         driver.findElement(By.cssSelector("textarea[name='address']")).sendKeys("1 Selenium St");
         driver.findElement(By.cssSelector("input[name='city']")).sendKeys("Mumbai");
         driver.findElement(By.cssSelector("input[name='pincode']")).sendKeys("400001");
         driver.findElement(By.cssSelector("input[name='state']")).sendKeys("Maharashtra");
 
-        var submit = wait.until(ExpectedConditions.presenceOfElementLocated(By.id("profile-submit")));
-        ((JavascriptExecutor) driver).executeScript("arguments[0].scrollIntoView({block:'center'})", submit);
-        Thread.sleep(300);
-        wait.until(ExpectedConditions.elementToBeClickable(submit)).click();
+        clickWhenReady(By.id("profile-submit"));
 
-        // Should be on /home and be able to create order
-        wait.until(ExpectedConditions.urlContains("/home"));
-        // Use helper to scroll into view then click to avoid intercepts
-        scrollIntoViewAndClick(By.id("hero-create-order"));
+        // Should be on /dashboard and be able to create order
+        wait.until(ExpectedConditions.urlContains("/dashboard"));
+        clickWhenReady(By.id("dashboard-create-order"));
         wait.until(ExpectedConditions.urlContains("/pickup"));
 
         // Fill pickup
@@ -46,7 +40,7 @@ public class CreateOrderTest extends BaseTest {
         driver.findElement(By.id("pickup-city")).sendKeys("City");
         driver.findElement(By.id("pickup-pincode")).sendKeys("400001");
         driver.findElement(By.id("pickup-state")).sendKeys("State");
-        scrollIntoViewAndClick(By.id("pickup-next-btn"));
+        clickWhenReady(By.id("pickup-next-btn"));
 
         // Delivery
         wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("delivery-contact"))).sendKeys("9001110002");
@@ -54,18 +48,19 @@ public class CreateOrderTest extends BaseTest {
         driver.findElement(By.id("delivery-city")).sendKeys("City");
         driver.findElement(By.id("delivery-pincode")).sendKeys("400002");
         driver.findElement(By.id("delivery-state")).sendKeys("State");
-        scrollIntoViewAndClick(By.id("delivery-next-btn"));
+        clickWhenReady(By.id("delivery-next-btn"));
 
         // Parcel
         wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("parcel-weight"))).sendKeys("1");
-        scrollIntoViewAndClick(By.id("parcel-next-btn"));
+        clickWhenReady(By.id("parcel-next-btn"));
 
         // Payment
         // final submit
-        scrollIntoViewAndClick(By.id("submit-payment-btn"));
+        clickWhenReady(By.id("submit-payment-btn"));
 
         // Assert success message
-        wait.until(ExpectedConditions.visibilityOfElementLocated(By.xpath("//h2[contains(text(),'Order Placed') or contains(text(),'Order Placed!')]")));
-        Assert.assertTrue(driver.getPageSource().contains("Order Placed"), "Order success message not found");
+        wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("booking-confirmed")));
+        String reference = driver.findElement(By.cssSelector("a[href*='/tracking?id=TRK']")).getText();
+        Assert.assertTrue(reference.matches("TRK[a-f0-9]{32}"), "Booking receipt should show a tracking reference");
     }
 }

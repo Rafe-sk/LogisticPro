@@ -1,0 +1,83 @@
+name: LogisticPro CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+      - run: npm ci
+        env:
+          CYPRESS_INSTALL_BINARY: '0'
+      - run: npm run lint -- --max-warnings 0
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Backend
+    services:
+      mongo:
+        image: mongo:7.0.30
+        ports:
+          - '127.0.0.1:27017:27017'
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep -qx 1"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: Backend/package-lock.json
+      - run: npm ci
+      - name: Start isolated replica set for Phase 7
+        run: |
+          docker run -d --name lp-ci-replica -p 127.0.0.1:27018:27018 mongo:7.0.30 \
+            mongod --port 27018 --bind_ip_all --replSet lpci
+          for attempt in {1..30}; do
+            if docker exec lp-ci-replica mongosh --quiet --port 27018 --eval 'quit(db.adminCommand({ping:1}).ok ? 0 : 1)'; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec lp-ci-replica mongosh --quiet --port 27018 \
+            --eval 'quit(rs.initiate({_id:"lpci",members:[{_id:0,host:"127.0.0.1:27018"}]}).ok ? 0 : 1)'
+          for attempt in {1..30}; do
+            if docker exec lp-ci-replica mongosh --quiet --port 27018 --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - name: Run regression tests
+        env:
+          TEST_HYBRID_MONGODB_URI: mongodb://127.0.0.1:27018/logisticpro_test_hybrid_ci
+          TEST_MONGODB_URI: mongodb://127.0.0.1:27017/logisticpro_test_ci
+        run: |
+          export RECOVERY_MAILBOX_DIR="$(mktemp -d "${RUNNER_TEMP}/logisticpro-mailbox.XXXXXX")"
+          npm test

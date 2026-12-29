@@ -1,26 +1,37 @@
-import { gql } from 'graphql-tag';
-
-const typeDefs = gql`
+const typeDefs = `
     type User {
-        name: String!
+        name: String
         email: String!
-        phone: String!
-        address: String!
-        city: String!
-        pincode: String!
-        state: String!
+        phone: String
+        address: String
+        city: String
+        pincode: String
+        state: String
     }
 
     type Order {
         userid: String!
         orderID: String!
+        status: String!
+        stage: String
+        shipmentType: String
+        assignmentState: String
+        trackingReference: String
     }
 
     type OrderDetail {
         orderId: String!
         date: String!
         status: String!
+        stage: String
         totalAmount: Float!
+        amountMinor: Int
+        paymentStatus: String
+        shipmentType: String
+        assignmentState: String
+        trackingReference: String
+        canCancel: Boolean!
+        nextStep: String
     }
 
     enum ParcelType {
@@ -46,16 +57,55 @@ const typeDefs = gql`
     type Payment {
         orderID: String!
         price: Float!
+        amountMinor: Int
+        currency: String
         paymentMethod: String!
         paymentStatus: String!
         date: String!
     }
 
+    type AssignedShipment {
+        orderID: String!
+        status: String!
+        stage: String
+        shipmentType: String
+        assignmentMode: String
+        active: Boolean
+    }
+
+    type ManagedHub {
+        id: ID!
+        name: String!
+        city: String!
+        active: Boolean!
+    }
+
+    type OperationsSummary {
+        submitted: Int!
+        direct: Int!
+        hub: Int!
+        pending: Int!
+        active: Int!
+        delivered: Int!
+        cancelled: Int!
+        automatic: Int!
+        manual: Int!
+        available: Int!
+        busy: Int!
+        hubs: Int!
+        customers: Int!
+        cashMinor: Float!
+        cashCount: Int!
+    }
+
     type Query {
-        getUser: [User]
+        assignedShipments(limit: Int! = 50, offset: Int! = 0): [AssignedShipment!]!
+        managedHubs: [ManagedHub!]!
+        operationsSummary: OperationsSummary!
+
         getUserByEmail(email: String!): User
-        getOrder(userid: String!): Order
-        getOrdersByUser(userid: String!): [OrderDetail]
+        getOrder(userid: String!, orderID: String!): Order
+        getOrdersByUser(userid: String!, limit: Int! = 100, offset: Int! = 0): [OrderDetail]
         getParcel(orderID: String!): Parcel
         getPayment(orderID: String!): Payment
     }

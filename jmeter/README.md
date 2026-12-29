@@ -1,138 +1,16 @@
-# LogisticPro API Load Testing with Apache JMeter
+# LogisticPro JMeter smoke plans
 
-This directory contains the JMeter test plan (`LogisticPro.jmx`) to verify and load test the JWT-based authentication API endpoints of the LogisticPro application.
+Both `LogisticPro.jmx` and `View Results Tree.jmx` are runnable smoke tests. Each uses one client and one iteration to verify API behavior. Start the [isolated backend](../docs/testing.md#start-disposable-services) and run each plan from the project root.
 
-## Endpoints Under Test
+```sh
+jmeter -n -t jmeter/LogisticPro.jmx -JapiPort=8000 \
+  -l "$LP_TEST_DIR/logisticpro.jtl" -j "$LP_TEST_DIR/logisticpro-jmeter.log"
+jmeter -n -t "jmeter/View Results Tree.jmx" -JapiPort=8000 \
+  -l "$LP_TEST_DIR/view-results.jtl" -j "$LP_TEST_DIR/view-results-jmeter.log"
+```
 
-The test suite interacts with the Express backend server running on `http://localhost:8000`.
+Use a new result file for each run. A successful smoke run records nine sample rows for `LogisticPro.jmx` and seven for `View Results Tree.jmx`, all with `success=true`. The JMeter process exit status alone does not establish a passing run.
 
-### 1. User Registration (`POST /user/register`)
-- **Purpose**: Creates a new user with an email and password, hashing the password using bcrypt.
-- **Request Body (JSON)**:
-  ```json
-  {
-    "email": "jmeter_test@mailtest.com",
-    "password": "Test@1234"
-  }
-  ```
-- **Response**: `201 Created` returning a signed JWT token.
-  ```json
-  {
-    "token": "eyJ..."
-  }
-  ```
+The plans send requests only to `127.0.0.1`, with `apiPort` defaulting to 8000. They require a healthy isolated-test marker before writing fixtures, and stop on sample failure. The six business samples register and sign in with synthetic credentials, update the account profile, open a draft, and save its pickup address and parcel. The main plan also checks the notification inbox and unread count. A Cookie Manager carries the session cookie and an extractor carries the returned draft ID. Checkout, cancellation, tracking and assignment are covered by the focused backend and browser tests.
 
-### 2. User Login (`POST /user/login`)
-- **Purpose**: Authenticates a registered user and issues a JWT token.
-- **Request Body (JSON)**:
-  ```json
-  {
-    "email": "jmeter_test@mailtest.com",
-    "password": "Test@1234"
-  }
-  ```
-- **Response**: `200 OK` returning a signed JWT token.
-  ```json
-  {
-    "token": "eyJ..."
-  }
-  ```
-
-### 3. Profile Setup (`POST /user/create`)
-- **Purpose**: Saves or updates the user profile details.
-- **Request Body (JSON)**:
-  ```json
-  {
-    "email": "jmeter_test@mailtest.com",
-    "name": "JMeter Tester",
-    "phone": "9123456780",
-    "role": "user",
-    "address": "456 Test Avenue",
-    "city": "Pune",
-    "pincode": 411001,
-    "state": "Maharashtra"
-  }
-  ```
-- **Response**: `201 Created` with a success message.
-
-### 4. Create Order (`POST /order/createOrder`)
-- **Purpose**: Creates a new parcel shipment order.
-- **Request Body (JSON)**:
-  ```json
-  {
-    "userid": "user_id_here",
-    "orderID": "ORD123456789",
-    "totalAmount": 250
-  }
-  ```
-- **Response**: `201 Created` with a success message.
-
-### 5. Create Pickup Address (`POST /address/createPickupAddress`)
-- **Purpose**: Associates a pickup/origin address with the order.
-- **Request Body (JSON)**:
-  ```json
-  {
-    "orderID": "ORD123456789",
-    "senderName": "JMeter Sender",
-    "address": "123 Pickup lane, Sector 4",
-    "landmark": "Near Main Gate",
-    "contact": "9876543210",
-    "city": "Pune",
-    "pincode": 411001,
-    "state": "Maharashtra",
-    "addressType": "home",
-    "saveAddress": true
-  }
-  ```
-- **Response**: `201 Created` with a success message.
-
-### 6. Create Parcel (`POST /parcel/createParcel`)
-- **Purpose**: Attaches package details (type, dimensions, weight) to the order.
-- **Request Body (JSON)**:
-  ```json
-  {
-    "orderID": "ORD123456789",
-    "parcelType": "Box",
-    "weight": 5,
-    "length": 10,
-    "breadth": 10,
-    "height": 10,
-    "fragile": true,
-    "description": "Fragile electronic items"
-  }
-  ```
-- **Response**: `201 Created` with a success message.
-
----
-
-## JMeter Configuration Requirements
-
-To run these requests correctly or recreate them in JMeter:
-
-1. **HTTP Header Manager**:
-   - Both API routes require JSON bodies. You must define an **HTTP Header Manager** (usually added as a child of the Thread Group or individual HTTP Requests) with the following headers:
-     - `Content-Type`: `application/json`
-
-2. **HTTP Request Settings**:
-   - **Protocol**: `http`
-   - **Server Name or IP**: `localhost`
-   - **Port Number**: `8000`
-   - **Method**: `POST`
-   - **Content Encoding**: `UTF-8`
-
-3. **Body Data Input**:
-   - Ensure the JSON request body is written under the **Body Data** tab (not the Parameters/Arguments tab).
-
----
-
-## How to Run the Test Plan
-
-1. Start your local Backend server:
-   ```bash
-   cd Backend
-   npm start
-   ```
-2. Open Apache JMeter.
-3. Click **File -> Open** and select `LogisticPro.jmx` from this directory.
-4. Select the **View Results Tree** listener in the left sidebar to watch execution.
-5. Click the green **Start** button to run the test plan.
+Use the locally installed JMeter version on these trusted plans. The smoke plans were verified with JMeter 5.6.3.

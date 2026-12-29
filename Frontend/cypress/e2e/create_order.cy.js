@@ -1,5 +1,5 @@
 // Cypress E2E: Create Order (full 4-step wizard)
-const TEST_PASSWORD = 'Test@1234'
+const TEST_PASSWORD = `Test-${Date.now()}-${Math.random().toString(36).slice(2)}`
 const PROFILE = {
   name: 'Cypress Orderer',
   phone: '9012345678',
@@ -11,25 +11,21 @@ const PROFILE = {
 }
 
 describe('Create Order Flow', () => {
-  const TEST_EMAIL = `cypress_order_${Date.now()}@mailtest.com`
-
-  before(() => {
-    cy.task('deleteUserByEmail', TEST_EMAIL)
-  })
+  const TEST_EMAIL = `cypress_order_${crypto.randomUUID()}@example.test`
 
   it('registers, completes profile, creates an order and places payment', () => {
     // Register
     cy.visit('/register')
-    cy.contains('h2', 'Create account').should('be.visible')
+    cy.contains('h1', 'Create account').should('be.visible')
     cy.get("input[name='email']").type(TEST_EMAIL)
-    cy.get("input[name='password']").type(TEST_PASSWORD)
+    cy.get("input[name='password']").type(TEST_PASSWORD, { log: false })
     cy.get('#register-btn').click()
     cy.url().should('include', '/profileSetup')
 
     // Profile setup
     cy.get("input[name='name']").type(PROFILE.name)
     cy.get("input[name='phone']").type(PROFILE.phone)
-    cy.get("select[name='role']").select(PROFILE.role)
+    cy.get('#profile-role').should('have.value', 'User / Customer')
     cy.get("textarea[name='address']").type(PROFILE.address)
     cy.get("input[name='city']").type(PROFILE.city)
     cy.get("input[name='pincode']").type(PROFILE.pincode)
@@ -37,11 +33,14 @@ describe('Create Order Flow', () => {
     cy.get('#profile-submit').click()
 
     // Should be redirected to home
-    cy.url().should('include', '/home')
+    cy.url().should('include', '/dashboard')
 
     // Create Order -> starts order and navigates to /pickup
-    cy.get('#hero-create-order').click()
+    cy.get('#dashboard-create-order').click()
     cy.url().should('include', '/pickup')
+
+    cy.location('search').should('match', /^\?draft=ORD[a-f0-9]{32}$/)
+    cy.intercept('POST', '**/api/address/createPickupAddress').as('savePickup')
 
     // Fill Pickup
     cy.get('#pickup-contact').type('9123456789')
@@ -50,7 +49,12 @@ describe('Create Order Flow', () => {
     cy.get('#pickup-pincode').type('400001')
     cy.get('#pickup-state').type('Maharashtra')
     cy.get('#pickup-next-btn').click()
-    cy.url().should('include', '/delivery')
+    cy.wait('@savePickup').then(({ response }) => {
+      expect(response.statusCode, response.body.message).to.equal(201)
+    })
+    cy.url().should('match', /\/delivery\?draft=ORD/)
+    cy.reload()
+    cy.url().should('match', /\/delivery\?draft=ORD/)
 
     // Fill Delivery
     cy.get('#delivery-contact').type('9988776655')
@@ -68,14 +72,15 @@ describe('Create Order Flow', () => {
     cy.url().should('include', '/payment')
 
     // Payment - assert price displayed and submit
-    cy.get('#submit-payment-btn').should('be.visible')
+    cy.contains('₹100.00').should('be.visible')
+    cy.get('#submit-payment-btn').should('be.enabled')
     cy.get('#submit-payment-btn').click()
 
     // Success page
-    cy.contains('h2', 'Order Placed!').should('be.visible')
+    cy.get('#booking-confirmed').should('be.visible')
+    cy.contains('nav[aria-label="Workspace"] a', 'Overview').click()
+    cy.contains('section[aria-label="Shipment totals"] span, section[aria-label="Shipment totals"] div', /^Active shipments$/)
+      .parent().children().first().should('have.text', '1')
   })
 
-  after(() => {
-    cy.task('deleteUserByEmail', TEST_EMAIL)
-  })
 })

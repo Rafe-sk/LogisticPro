@@ -1,0 +1,40 @@
+.banner { background: var(--raised); padding: clamp(1.25rem, 4vw, 2.45rem); border-radius: var(--radius); border: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; justify-content: space-between; }
+.banner h1 { margin-top: .35rem; }
+.banner p { margin-top: .45rem; color: var(--muted); }
+.panel { padding: 0; }
+.panelHead { padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.panelHead a { min-height: 44px; display: inline-flex; align-items: center; font-weight: 700; font-size: .9rem; }
+.table { display: grid; }
+.tableHead, .row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, .85fr) minmax(0, .95fr) minmax(85px, .6fr); align-items: center; gap: .8rem; padding: .65rem 1.25rem; }
+.tableHead { color: var(--muted); font-size: .77rem; font-weight: 720; border-bottom: 1px solid var(--border); background: var(--paper); }
+.row { border-bottom: 1px solid var(--border); min-width: 0; }
+.row:last-child { border: 0; }
+.row small { color: var(--muted); display: block; margin-top: .2rem; }
+.row a { min-height: 44px; }
+.row a:not(.rowButton) { display: block; padding-block: .55rem; }
+.row .rowButton { justify-self: end; }
+.filters { display: grid; grid-template-columns: minmax(12rem, 1.8fr) minmax(8rem, .8fr); gap: .85rem; max-width: 630px; }
+.pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.twoCol { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem; }
+.timeline { margin: 0; padding: 0; list-style: none; }
+.timeline li { position: relative; display: grid; grid-template-columns: 30px minmax(0,1fr); gap: .75rem; padding-bottom: 1.15rem; }
+.timeline li:last-child { padding-bottom: 0; }
+.timeline li:not(:last-child)::after { content: ''; position: absolute; left: 14px; top: 30px; bottom: 0; width: 2px; background: var(--border); }
+.timeline span.mark { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--control); background: var(--paper); border-radius: 50%; color: var(--muted); }
+.timeline .done span.mark { background: var(--success-surface); color: var(--success); border-color: var(--success-border); }
+.timeline .current span.mark { background: var(--amber-surface); color: var(--amber-ink); border-color: var(--amber-border); }
+.timeline small { display: block; color: var(--muted); margin-top: .13rem; line-height: 1.45; }
+.addressTab { display: flex; flex-wrap: wrap; gap: .65rem; }
+@media(min-width: 761px) { .customerMetrics { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+@media(min-width: 1200px) { .customerMetrics { grid-template-columns: repeat(5, minmax(0,1fr)); } }
+@media(max-width: 700px) {
+  .twoCol { grid-template-columns: 1fr; }
+  .tableHead { display: none; }
+  .row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .45rem .75rem; padding: .85rem; }
+  .row > :first-child { grid-column: 1 / -1; }
+  .row .rowButton { grid-column: 1 / -1; justify-self: start; }
+  .filters { grid-template-columns: minmax(0,1fr); }
+}
+.twoCol { align-items: start; }
+.timeline .failedEvent span.mark { color: var(--danger); background: var(--danger-surface); border-color: var(--danger-border); }
+.timeline .returnEvent span.mark { color: var(--return-ink); background: var(--return-surface); }

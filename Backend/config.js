@@ -1,0 +1,63 @@
+const { env } = process
+const production = env.NODE_ENV === 'production'
+const testing = env.NODE_ENV === 'test'
+const required = ['MONGODB_URI', 'JWT_SECRET', 'JWT_ISSUER', 'JWT_AUDIENCE', 'APP_ORIGIN']
+function invalidConfig(message) {
+    throw Object.assign(new Error(message), { code: 'LP_CONFIGURATION' })
+}
+
+for (const key of required) {
+    if (!env[key]) invalidConfig(`Missing required configuration: ${key}`)
+}
+if (Buffer.byteLength(env.JWT_SECRET) < 32) invalidConfig('JWT_SECRET must be at least 32 bytes')
+
+if (testing && !/^mongodb:\/\/(127\.0\.0\.1|localhost):[0-9]+\/logisticpro_test_[a-z0-9_]+$/.test(env.MONGODB_URI)) {
+    invalidConfig('Test mode requires an isolated loopback database named logisticpro_test_*')
+}
+let origin
+try {
+    origin = new URL(env.APP_ORIGIN)
+} catch {
+    invalidConfig('APP_ORIGIN must be a valid URL origin')
+}
+const port = Number(env.PORT || 8000)
+if (!Number.isInteger(port) || port < 1 || port > 65535) invalidConfig('PORT must be between 1 and 65535')
+if (!/^mongodb(?:\+srv)?:\/\//.test(env.MONGODB_URI)) invalidConfig('MONGODB_URI must use a MongoDB URI scheme')
+if (origin.origin !== env.APP_ORIGIN || !['http:', 'https:'].includes(origin.protocol) ||
+    (production && origin.protocol !== 'https:')) {
+    invalidConfig('APP_ORIGIN must be an origin and use HTTPS in production')
+}
+const host = env.HOST || (production ? '0.0.0.0' : '127.0.0.1')
+if (testing && (!['127.0.0.1', 'localhost'].includes(origin.hostname) ||
+    !['127.0.0.1', 'localhost'].includes(host))) {
+    invalidConfig('Test mode requires a loopback API bind and frontend origin')
+}
+const recoveryMode = env.RECOVERY_MODE || 'disabled'
+if (!['disabled', 'mailbox', 'resend'].includes(recoveryMode) ||
+    (production && recoveryMode === 'mailbox') || (testing && recoveryMode === 'resend') ||
+    (recoveryMode === 'mailbox' && !env.RECOVERY_MAILBOX_DIR) ||
+    (recoveryMode === 'resend' && (!env.RESEND_API_KEY || !env.RECOVERY_FROM))) {
+    invalidConfig('Invalid recovery configuration')
+}
+
+const mapsProvider = env.MAPS_PROVIDER || 'disabled'
+if (!['disabled', 'demo', 'geoapify'].includes(mapsProvider) ||
+    (production && mapsProvider !== 'geoapify') ||
+    (mapsProvider === 'geoapify' && !env.GEOAPIFY_API_KEY)) {
+    invalidConfig('Invalid maps configuration')
+}
+
+export const config = {
+    mapsProvider, geoapifyKey: env.GEOAPIFY_API_KEY,
+    production, testing, origin: origin.origin, recoveryMode,
+    mailboxDir: env.RECOVERY_MAILBOX_DIR,
+    resendKey: env.RESEND_API_KEY,
+    recoveryFrom: env.RECOVERY_FROM,
+    mongoUri: env.MONGODB_URI,
+    secret: new TextEncoder().encode(env.JWT_SECRET),
+    issuer: env.JWT_ISSUER,
+    audience: env.JWT_AUDIENCE,
+    port,
+    host,
+    trustedProxy: env.TRUST_PROXY || false
+}

@@ -1,3 +1,6 @@
-// cypress/support/e2e.js
-// This file is loaded automatically before every spec.
-// Add global hooks, custom commands, or imports here.
+before(() => {
+  cy.request({ url: '/api/healthz', followRedirect: false }).then(({ status, body }) => {
+    expect(status).to.equal(200)
+    expect(body).to.deep.include({ ready: true, isolatedTest: true })
+  })
+})

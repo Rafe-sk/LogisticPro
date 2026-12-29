@@ -1,136 +1,95 @@
-# LogisticPro — Logistics & Courier Management System
+# LogisticPro
 
-LogisticPro is a modern web application designed for booking parcel shipments, managing courier workflows, tracking deliveries, and processing payments. 
+LogisticPro is a full-stack logistics portfolio project. It models direct deliveries and hub-based intercity shipments, from an address-verified quote to custody handovers, proof of delivery or return, and cash reconciliation.
 
-This repository contains the complete codebase for the Frontend, Backend, and all automated testing suites (Selenium, Cypress, JMeter, and Jenkins CI/CD configuration).
+**Portfolio demo.** LogisticPro is not a real courier service. It simulates cash collection, does not process real payments, and shows planned routes without live GPS tracking. Use fictional accounts and shipment data.
 
----
+## What it does
 
-## 🏗️ Project Architecture
+| Role | Responsibilities |
+| --- | --- |
+| Customer | Save a booking draft, review an itemized quote, book a shipment, see notifications and shipment history, and download authorized documents. |
+| Rider | Set availability, work assigned legs, record arrival and handover readiness, verify final handover and record simulated cash when due. |
+| Hub manager | Work assigned hubs, verify incoming parcel details, reserve eligible riders and confirm physical release or receipt. |
+| Administrator | Manage roles, service areas, hubs, lanes and versioned pricing. Review failed deliveries, authorize returns, supervise assignments, and reconcile cash and audit activity. |
 
-* **Frontend**: React (Vite, CSS Modules, React Router DOM, Firebase Auth)
-* **Backend**: Node.js, Express, MongoDB (Mongoose), GraphQL (Apollo Server)
-* **Database**: MongoDB (Local instance at `mongodb://localhost:27017/Logistics`)
+- **Direct delivery.** A capacity-aware dispatch worker automatically reserves an eligible rider when one is available. Administrators can also assign eligible riders manually. The rider records pickup travel, arrival, collection, delivery travel and arrival. A one-time code verifies final handover.
+- **Hub delivery.** Separate riders can handle pickup, intercity transport and last mile. An incoming rider must request receipt. An outbound rider must acknowledge readiness. A manager can manually assign eligible riders at their hub and must verify the parcel before transferring custody.
+- **Failures and returns.** Operations reviews delivery failures, may authorize a second attempt, and can plan a return. Reverse hub legs use the same receipt and release rules. Existing cash records are preserved.
+- **Pricing and cash.** Volumetric weight is parcel length × width × height in centimetres divided by a configurable divisor. The server takes the greater of actual and volumetric weight, rounds up to the billing increment, and combines weight and distance charges with configured fees in integer paise. Booking freezes the quoted price. Customers choose sender-paid pickup cash or receiver-paid delivery cash. The administrator sees filtered totals across all result pages.
+- **Notifications and documents.** Shipment events write recipient-scoped inbox entries in the same transaction. The browser polls for updates. PDF shipping labels, booking and cash receipts, and delivery and return proofs have role and ownership checks. Label QR codes open public tracking, which returns an allowlist of coarse statuses and timestamps.
+- **Routing.** Geoapify verifies addresses and calculates road geometry. Leaflet displays routes, verified stops and road-snapping connectors. The local demo provider gives deterministic results for seeded PINs.
 
----
+## Architecture
 
-## 🚀 Local Setup & Installation
-
-### Prerequisites
-- Node.js (v18+)
-- MongoDB (running locally on port `27017`)
-
-### 1. Run the Backend
-```bash
-cd Backend
-npm install
-npm start
-```
-*The server will start running on [http://localhost:8000](http://localhost:8000).*
-
-### 2. Run the Frontend
-```bash
-cd Frontend
-npm install
-npm run dev
-```
-*The frontend will start running on [http://localhost:5173](http://localhost:5173).*
-
----
-
-## 🧪 Testing Suites
-
-This project contains end-to-end automation, regression, performance, and API load tests.
-
----
-
-### 1. Selenium Java E2E Tests (`selenium-tests/`)
-Written using **Java 17**, **Selenium WebDriver**, **WebDriverManager** (automatic Chrome driver configuration), and **TestNG**.
-
-#### Run Commands (from `selenium-tests/` directory):
-```bash
-cd selenium-tests
+```mermaid
+flowchart LR
+    UI["React · four workspaces"] --> Proxy["Same-origin /api"]
+    Proxy --> API["Express REST + Apollo GraphQL"]
+    API --> Auth["JWT cookie · persisted session · role and ownership"]
+    API --> Maps["Geoapify or local synthetic provider"]
+    Auth --> DB[("MongoDB replica set")]
+    API --> Ops["Booking · dispatch · custody"]
+    Ops --> DB
+    Ops --> Inbox["Audit and notification writes"]
+    Inbox --> DB
 ```
 
-* **Run All Tests**:
-  ```bash
-  mvn clean test
-  ```
-* **Run Auth (Signup/Login) Test Only**:
-  ```bash
-  mvn test -Dtest=AuthTest
-  ```
-* **Run Password Reset Test Only**:
-  ```bash
-  mvn test -Dtest=PasswordResetTest
-  ```
-* **Run Create Order Test Only**:
-  ```bash
-  mvn test -Dtest=CreateOrderTest
-  ```
-* **Run Order Cancellation Test Only**:
-  ```bash
-  mvn test -Dtest=OrderCancellationTest
-  ```
-* **Run Tracking Test Only**:
-  ```bash
-  mvn test -Dtest=TrackingTest
-  ```
+React, Vite and Leaflet power the frontend. Node.js 24, Express, Apollo and Mongoose power the API. REST handles writes, operational actions and public tracking. GraphQL handles authenticated profile, shipment and operations queries. Production uses secure HttpOnly cookies, origin checks, CSRF protection, database-backed rate limits, and GraphQL query budgets. Transactions serialize changes to capacity, custody and the cash ledger.
 
----
+Read the [architecture](docs/architecture.md), [data model](docs/database.md), [API](docs/api.md) and [deployment guide](docs/deployment.md).
 
-### 2. Cypress Frontend Tests (`Frontend/cypress/`)
-Cypress is configured to run end-to-end user journeys directly in the browser environment.
+## Run locally
 
-#### Run Commands (from `Frontend/` directory):
-```bash
-cd Frontend
+Use Node.js 24 and MongoDB 7 or later. Routed workflows require a replica set. The [isolated demo setup](docs/demo.md#start-the-isolated-services) includes replica-set initialization, test accounts and a local recovery mailbox.
+
+```sh
+npm --prefix Backend ci
+CYPRESS_INSTALL_BINARY=0 npm --prefix Frontend ci
 ```
 
-* **Open Cypress Test Runner (Interactive GUI)**:
-  ```bash
-  npm run cypress:open
-  ```
-* **Run All Cypress Tests (Headless)**:
-  ```bash
-  npm run cypress:run
-  ```
-* **Run Individual Specs (Headless)**:
-  - Auth Flow: `npx cypress run --spec "cypress/e2e/auth.cy.js"`
-  - Password Reset: `npx cypress run --spec "cypress/e2e/password_reset.cy.js"`
-  - Create Order: `npx cypress run --spec "cypress/e2e/create_order.cy.js"`
-  - Order Cancellation: `npx cypress run --spec "cypress/e2e/order_cancellation.cy.js"`
-  - Tracking: `npx cypress run --spec "cypress/e2e/tracking.cy.js"`
+For a fresh checkout, copy `Backend/.env.example` to `Backend/.env` and `Frontend/.env.example` to `Frontend/.env.local`. Configure the backend MongoDB URI, exact frontend origin, JWT issuer and audience, and a private signing secret. Set `DEV_API_TARGET` to the local API address. Keep environment files private.
 
----
+```sh
+# Separate terminals, using the example ports
+npm --prefix Backend start
+npm --prefix Frontend run dev -- --host localhost --port 5173 --strictPort
+curl --fail http://localhost:5173/api/healthz
+```
 
-### 3. JMeter Performance & Load Tests (`jmeter/`)
-Used to load-test and stress-test the REST API endpoints.
+Choose `MAPS_PROVIDER=demo` and a seeded isolated replica set for synthetic routes, or `geoapify` with the private server key and active real coverage for live provider routing. Restart the backend after changing profiles. The optional `VITE_GEOAPIFY_TILE_KEY` is a separate browser key restricted to the frontend origin. `APP_ORIGIN` is also the base URL for label QR codes and recovery links. See [environment profiles and hosting](docs/deployment.md#configuration-profiles).
 
-* **Test Plan Location**: `jmeter/LogisticPro.jmx`
-* **Endpoints Tested**:
-  1. `POST /user/register` (Registration)
-  2. `POST /user/login` (Authentication)
-  3. `POST /user/create` (Profile Setup)
-  4. `POST /order/createOrder` (Order Placement)
-  5. `POST /address/createPickupAddress` (Address Registration)
-  6. `POST /parcel/createParcel` (Package Metadata creation)
+## Testing and repository structure
 
-#### How to Run:
-1. Open **Apache JMeter**.
-2. Click **File -> Open** and load `jmeter/LogisticPro.jmx`.
-3. Configure the `Server Name` as `localhost` and `Port` as `8000` (under the HTTP requests).
-4. Run the thread group and monitor results using the **View Results Tree** listener.
+The latest isolated local verification passed 31 backend tests, 2 frontend unit tests, 23 Cypress tests, 7 Selenium tests and 16 JMeter samples. Frontend ESLint and the production build passed. GitHub Actions runs the frontend and backend checks. See the [testing guide](docs/testing.md) for reproducible commands and coverage.
 
----
+| Directory | Contents |
+| --- | --- |
+| `Backend/` | API, domain services, persistence and regression tests |
+| `Frontend/` | Browser app, Cypress and Vercel configuration |
+| `selenium-tests/`, `jmeter/` | Browser regression and API smoke tests |
+| `.github/workflows/`, `docs/` | CI, operations documentation and screenshot gallery |
 
-## 🛠️ CI/CD Integration (Jenkins)
+## Deployment
 
-The project includes pre-configured automated testing pipeline configurations for Jenkins CI.
+The documented setup uses a Vercel frontend, a Render API and a transaction-capable MongoDB Atlas database. The browser calls the API through a same-origin rewrite. Hosted verification still requires a restricted staging environment, configured Geoapify coverage, and checks for sessions, redirects, PDF tracking links and readiness. See the [deployment guide](docs/deployment.md).
 
-* **Jenkins URL**: `http://localhost:8090/logisticpro/`
-* **Features**:
-  - Automatically polls GitHub repository updates.
-  - Automatically checks out changes.
-  - Compiles the Selenium test suite and runs regression checks.
-  - Generates detailed TestNG HTML Reports showing test pass/fail trend graphs.
+## Application gallery
+
+<img src="docs/screenshots/01-landing.png" width="900" alt="LogisticPro landing page with shipment booking and public tracking entry points">
+
+| Customer dashboard | Shipment booking |
+| --- | --- |
+| <img src="docs/screenshots/02-customer-dashboard.png" width="440" alt="Customer dashboard showing shipment statistics and recent bookings"> | <img src="docs/screenshots/03-shipment-booking.png" width="440" alt="Shipment booking review with routing, parcel details and itemized pricing"> |
+
+| Shipment tracking | Rider workspace |
+| --- | --- |
+| <img src="docs/screenshots/04-shipment-tracking.png" width="440" alt="Public shipment tracking page with recorded shipment milestones"> | <img src="docs/screenshots/05-rider-workspace.png" width="440" alt="Rider workspace showing assignment status, capacity and shipment actions"> |
+
+| Hub workspace | Administrator dashboard |
+| --- | --- |
+| <img src="docs/screenshots/06-hub-workspace.png" width="440" alt="Hub manager workspace showing inventory and parcel handover queues"> | <img src="docs/screenshots/07-admin-dashboard.png" width="440" alt="Administrator dashboard showing shipments, rider dispatch and recorded cash totals"> |
+
+| Notifications | Mobile workspace |
+| --- | --- |
+| <img src="docs/screenshots/08-notifications.png" width="440" alt="Notification inbox showing shipment updates and unread controls"> | <img src="docs/screenshots/09-mobile.png" width="240" alt="LogisticPro workspace on a phone with its mobile navigation"> |

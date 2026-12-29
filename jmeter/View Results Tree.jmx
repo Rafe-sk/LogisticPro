@@ -11,19 +11,64 @@
         <intProp name="ThreadGroup.num_threads">1</intProp>
         <intProp name="ThreadGroup.ramp_time">1</intProp>
         <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
-        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <stringProp name="ThreadGroup.on_sample_error">stoptestnow</stringProp>
         <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller">
           <stringProp name="LoopController.loops">1</stringProp>
           <boolProp name="LoopController.continue_forever">false</boolProp>
         </elementProp>
       </ThreadGroup>
       <hashTree>
+        <CookieManager guiclass="CookiePanel" testclass="CookieManager" testname="Session cookies">
+          <collectionProp name="CookieManager.cookies"/>
+          <boolProp name="CookieManager.clearEachIteration">true</boolProp>
+        </CookieManager>
+        <hashTree/>
+        <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Require an HTTP 2xx response">
+          <collectionProp name="Asserion.test_strings">
+            <stringProp name="successfulStatus">2[0-9]{2}</stringProp>
+          </collectionProp>
+          <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>
+          <boolProp name="Assertion.assume_success">false</boolProp>
+          <intProp name="Assertion.test_type">1</intProp>
+        </ResponseAssertion>
+        <hashTree/>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="Verify isolated API">
+          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(apiPort,8000)}</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.path">/healthz</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+          <stringProp name="HTTPSampler.connect_timeout">5000</stringProp>
+          <stringProp name="HTTPSampler.response_timeout">5000</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="Require isolated API and generate test credentials">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">if (prev.getResponseCode() != '200') {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('The isolated API is not ready')
+    return
+}
+def health = new groovy.json.JsonSlurper().parseText(prev.getResponseDataAsString())
+if (health.ready != true || health.isolatedTest != true) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage('Start the API in isolated test mode')
+    return
+}
+vars.put('fixtureEmail', "jmeter-${UUID.randomUUID()}@example.test")
+vars.put('fixturePassword', UUID.randomUUID().toString())
+            </stringProp>
+          </JSR223Assertion>
+          <hashTree/>
+        </hashTree>
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HTTP Request">
-          <stringProp name="HTTPSampler.domain">localhost</stringProp>
-          <stringProp name="HTTPSampler.port">8000</stringProp>
+          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(apiPort,8000)}</stringProp>
           <stringProp name="HTTPSampler.protocol">http</stringProp>
           <stringProp name="HTTPSampler.path">/user/register</stringProp>
-          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
           <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
@@ -31,7 +76,7 @@
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{ &quot;email&quot;: &quot;testuser@example.com&quot;,&quot;password&quot;: &quot;yourpassword123&quot; }</stringProp>
+                <stringProp name="Argument.value">{&quot;email&quot;: &quot;${fixtureEmail}&quot;, &quot;password&quot;: &quot;${fixturePassword}&quot;}</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
             </collectionProp>
@@ -86,11 +131,11 @@
           <hashTree/>
         </hashTree>
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HTTP Request">
-          <stringProp name="HTTPSampler.domain">localhost</stringProp>
-          <stringProp name="HTTPSampler.port">8000</stringProp>
+          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(apiPort,8000)}</stringProp>
           <stringProp name="HTTPSampler.protocol">http</stringProp>
           <stringProp name="HTTPSampler.path">/user/login</stringProp>
-          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
           <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
@@ -98,7 +143,7 @@
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{ &quot;email&quot;: &quot;testuser@example.com&quot;, &quot;password&quot;: &quot;yourpassword123&quot; }</stringProp>
+                <stringProp name="Argument.value">{&quot;email&quot;: &quot;${fixtureEmail}&quot;, &quot;password&quot;: &quot;${fixturePassword}&quot;}</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
             </collectionProp>
@@ -153,11 +198,11 @@
           <hashTree/>
         </hashTree>
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HTTP Request">
-          <stringProp name="HTTPSampler.domain">localhost</stringProp>
-          <stringProp name="HTTPSampler.port">8000</stringProp>
+          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(apiPort,8000)}</stringProp>
           <stringProp name="HTTPSampler.protocol">http</stringProp>
-          <stringProp name="HTTPSampler.path">user/create</stringProp>
-          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <stringProp name="HTTPSampler.path">/user/create</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
           <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
@@ -165,15 +210,15 @@
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{&#xd;
-  &quot;email&quot;: &quot;testuser@example.com&quot;,&#xd;
-  &quot;name&quot;: &quot;JMeter Tester&quot;,&#xd;
-  &quot;phone&quot;: &quot;9123456780&quot;,&#xd;
-  &quot;role&quot;: &quot;user&quot;,&#xd;
-  &quot;address&quot;: &quot;456 Test Avenue&quot;,&#xd;
-  &quot;city&quot;: &quot;Pune&quot;,&#xd;
-  &quot;pincode&quot;: 411001,&#xd;
-  &quot;state&quot;: &quot;Maharashtra&quot;&#xd;
+                <stringProp name="Argument.value">{
+
+  &quot;name&quot;: &quot;JMeter Tester&quot;,
+  &quot;phone&quot;: &quot;9123456780&quot;,
+
+  &quot;address&quot;: &quot;456 Test Avenue&quot;,
+  &quot;city&quot;: &quot;Pune&quot;,
+  &quot;pincode&quot;: &quot;411001&quot;,
+  &quot;state&quot;: &quot;Maharashtra&quot;
 }</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
@@ -229,11 +274,11 @@
           <hashTree/>
         </hashTree>
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HTTP Request">
-          <stringProp name="HTTPSampler.domain">localhost</stringProp>
-          <stringProp name="HTTPSampler.port">8000</stringProp>
+          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(apiPort,8000)}</stringProp>
           <stringProp name="HTTPSampler.protocol">http</stringProp>
           <stringProp name="HTTPSampler.path">/order/createOrder</stringProp>
-          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
           <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
@@ -241,17 +286,20 @@
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{&#xd;
-  &quot;userid&quot;: &quot;user_id_here&quot;,&#xd;
-  &quot;orderID&quot;: &quot;ORD123456780&quot;, &#xd;
-  &quot;totalAmount&quot;: 250&#xd;
-}</stringProp>
+                <stringProp name="Argument.value">{}</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
             </collectionProp>
           </elementProp>
         </HTTPSamplerProxy>
         <hashTree>
+          <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="Extract secured order ID">
+            <stringProp name="JSONPostProcessor.referenceNames">securedOrderID</stringProp>
+            <stringProp name="JSONPostProcessor.jsonPathExprs">$.orderID</stringProp>
+            <stringProp name="JSONPostProcessor.match_numbers">1</stringProp>
+            <stringProp name="JSONPostProcessor.defaultValues">missing</stringProp>
+          </JSONPostProcessor>
+          <hashTree/>
           <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="HTTP Header Manager">
             <collectionProp name="HeaderManager.headers">
               <elementProp name="" elementType="Header">
@@ -300,11 +348,11 @@
           <hashTree/>
         </hashTree>
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HTTP Request">
-          <stringProp name="HTTPSampler.domain">localhost</stringProp>
-          <stringProp name="HTTPSampler.port">8000</stringProp>
+          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(apiPort,8000)}</stringProp>
           <stringProp name="HTTPSampler.protocol">http</stringProp>
-          <stringProp name="HTTPSampler.path">parcel/createParcel</stringProp>
-          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <stringProp name="HTTPSampler.path">/parcel/createParcel</stringProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
           <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
@@ -312,15 +360,15 @@
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{&#xd;
-  &quot;orderID&quot;: &quot;ORD123456789&quot;,&#xd;
-  &quot;parcelType&quot;: &quot;Box&quot;,&#xd;
-  &quot;weight&quot;: 5,&#xd;
-  &quot;length&quot;: 10,&#xd;
-  &quot;breadth&quot;: 10,&#xd;
-  &quot;height&quot;: 10,&#xd;
-  &quot;fragile&quot;: true,&#xd;
-  &quot;description&quot;: &quot;Fragile electronic items&quot;&#xd;
+                <stringProp name="Argument.value">{
+  &quot;orderID&quot;: &quot;${securedOrderID}&quot;,
+  &quot;parcelType&quot;: &quot;Box&quot;,
+  &quot;weight&quot;: 5,
+  &quot;length&quot;: 10,
+  &quot;breadth&quot;: 10,
+  &quot;height&quot;: 10,
+  &quot;fragile&quot;: true,
+  &quot;description&quot;: &quot;Fragile electronic items&quot;
 }</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
@@ -376,11 +424,11 @@
           <hashTree/>
         </hashTree>
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="HTTP Request">
-          <stringProp name="HTTPSampler.domain">localhost</stringProp>
-          <stringProp name="HTTPSampler.port">8000</stringProp>
+          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+          <stringProp name="HTTPSampler.port">${__P(apiPort,8000)}</stringProp>
           <stringProp name="HTTPSampler.protocol">http</stringProp>
           <stringProp name="HTTPSampler.path">/address/createPickupAddress</stringProp>
-          <boolProp name="HTTPSampler.follow_redirects">true</boolProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
           <stringProp name="HTTPSampler.method">POST</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
           <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
@@ -388,17 +436,17 @@
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{&#xd;
-  &quot;orderID&quot;: &quot;ORD123456789&quot;,&#xd;
-  &quot;senderName&quot;: &quot;JMeter Sender&quot;,&#xd;
-  &quot;address&quot;: &quot;123 Pickup lane, Sector 4&quot;,&#xd;
-  &quot;landmark&quot;: &quot;Near Main Gate&quot;,&#xd;
-  &quot;contact&quot;: &quot;9876543210&quot;,&#xd;
-  &quot;city&quot;: &quot;Pune&quot;,&#xd;
-  &quot;pincode&quot;: 411001,&#xd;
-  &quot;state&quot;: &quot;Maharashtra&quot;,&#xd;
-  &quot;addressType&quot;: &quot;home&quot;,&#xd;
-  &quot;saveAddress&quot;: true&#xd;
+                <stringProp name="Argument.value">{
+  &quot;orderID&quot;: &quot;${securedOrderID}&quot;,
+  &quot;senderName&quot;: &quot;JMeter Sender&quot;,
+  &quot;address&quot;: &quot;123 Pickup lane, Sector 4&quot;,
+  &quot;landmark&quot;: &quot;Near Main Gate&quot;,
+  &quot;contact&quot;: &quot;9876543210&quot;,
+  &quot;city&quot;: &quot;Pune&quot;,
+  &quot;pincode&quot;: 411001,
+  &quot;state&quot;: &quot;Maharashtra&quot;,
+  &quot;addressType&quot;: &quot;home&quot;,
+  &quot;saveAddress&quot;: true
 }</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
