@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import Appearance from './Appearance.jsx'
+import Notifications from './Notifications.jsx'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { BookOpen, Boxes, ChevronDown, ClipboardList, Coins, House, LayoutGrid, LogOut, Map, Menu, Settings, Truck, UserRound, Users, Warehouse } from 'lucide-react'
+import { BookOpen, Boxes, X, ClipboardList, Coins, LayoutGrid, LogOut, Map, Menu, Settings, Truck, UserRound, Users, Warehouse } from 'lucide-react'
 import { logOut, useAuth } from '../auth.js'
 import { roleLabel, workspaceHome } from '../logistics.js'
 import Logo from './Logo.jsx'
@@ -12,6 +14,25 @@ import s from './Workspace.module.css'
 function WorkspaceShell() {
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
+  const drawerRef = useRef(null)
+  const menuRef = useRef(null)
+  const closeRef = useRef(null)
+  const closeMenu = () => drawerRef.current?.close()
+  useEffect(() => {
+    if (!open) return
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const desktop = matchMedia('(min-width: 961px)')
+    const dialog = drawerRef.current
+    dialog.showModal()
+    closeRef.current?.focus()
+    const resize = (event) => { if (event.matches) dialog?.close() }
+    desktop.addEventListener('change', resize)
+    return () => {
+      document.body.style.overflow = previous
+      desktop.removeEventListener('change', resize)
+    }
+  }, [open])
   const [error, setError] = useState('')
   const navigate = useNavigate()
   const home = workspaceHome(user.role)
@@ -19,7 +40,8 @@ function WorkspaceShell() {
     admin: [['/admin', 'Overview', LayoutGrid], ['/admin/shipments', 'Shipments', Boxes],
       ['/admin/riders', 'Riders', Truck], ['/admin/customers', 'Customers', Users], ['/admin/managers', 'Hub managers', UserRound],
       ['/admin/hubs', 'Hubs', Warehouse], ['/admin/areas', 'Service areas', Map], ['/admin/lanes', 'Transport routes', Truck],
-      ['/admin/settings', 'Operational settings', Settings], ['/admin/cash', 'Cash collections', Coins], ['/admin/audit', 'Audit log', ClipboardList]],
+      ['/admin/settings', 'Operational settings', Settings], ['/admin/pricing', 'Pricing', Coins],
+      ['/admin/failed', 'Failed deliveries', ClipboardList], ['/admin/returns', 'Returns', Truck], ['/admin/cash', 'Cash collections', Coins], ['/admin/audit', 'Audit log', ClipboardList]],
     'delivery agent': [['/agent', 'Assignments', Truck]],
     'hub manager': [['/hub', 'Hub operations', Warehouse]],
     user: [['/dashboard', 'Overview', LayoutGrid], ['/orders', 'Shipments', Boxes], ['/addresses', 'Saved addresses', BookOpen]]
@@ -29,29 +51,43 @@ function WorkspaceShell() {
     try { await logOut(); navigate('/') }
     catch (error) { setError(error.message) }
   }
+  const sidebar = (mobile) => <>
+    <Logo to={home} onClick={mobile ? closeMenu : undefined} />
+    <div className={ui.tight}><p className={s.group}>Workspace</p>
+      <nav className={s.nav} aria-label="Workspace">
+        {links.map(([to, name, Icon]) => <NavLink key={to} id={!mobile && to === '/orders' ? 'profile-orders-tab' : undefined}
+          end={to === '/admin'} to={to} onClick={mobile ? closeMenu : undefined}><Icon size={18} aria-hidden />{name}</NavLink>)}
+      </nav>
+    </div>
+    <div className={s.sidebarBottom}>
+      <button className={s.signout} onClick={signOut}><LogOut size={18} aria-hidden />Sign out</button>
+      <Notice type="error">{error}</Notice>
+    </div>
+  </>
   return <>
     <a className={nav.skip} href="#main-content">Skip to content</a>
     <div className={s.layout}>
       <header className={s.bar}>
-          <div className={s.mobile}><Logo to={home} /></div>
-          <span className={`${ui.muted} ${s.barLabel}`}>{`${roleLabel(user.role)} workspace`}</span>
-          <div className={s.user}><span className={s.avatar} aria-hidden>{(user.name || user.email).charAt(0).toUpperCase()}</span><span>{user.name || user.email}</span></div>
-          <Button className={s.mobile} variant="secondary" aria-label={open ? 'Close workspace navigation' : 'Open workspace navigation'}
-            aria-expanded={open} aria-controls="workspace-navigation" onClick={() => setOpen(!open)}>{open ? <ChevronDown size={18} aria-hidden /> : <Menu size={18} aria-hidden />}</Button>
+        <Button buttonRef={menuRef} className={s.mobile} variant="secondary" aria-label="Open workspace navigation"
+          aria-expanded={open} aria-controls="workspace-navigation" onClick={() => setOpen(true)}>
+          <Menu size={18} aria-hidden />
+        </Button>
+        <div className={s.mobile}><Logo to={home} /></div>
+        <span className={`${ui.muted} ${s.barLabel}`}>{`${roleLabel(user.role)} workspace`}</span>
+        <div className={s.controls}><Appearance /><Notifications user={user} />
+          <div className={s.user}><span className={s.avatar} aria-hidden>{(user.name || user.email).charAt(0).toUpperCase()}</span>
+            <span title={user.name || user.email}>{user.name || user.email}</span></div></div>
       </header>
-      <aside className={s.sidebar} id="workspace-navigation" data-open={open}>
-        <Logo to={home} />
-        <div className={ui.tight}><p className={s.group}>Workspace</p>
-          <nav className={s.nav} aria-label="Workspace">
-            {links.map(([to, name, Icon]) => <NavLink key={to} id={to === '/orders' ? 'profile-orders-tab' : undefined} end={to === '/admin'} to={to}><Icon size={18} aria-hidden />{name}</NavLink>)}
-          </nav>
-        </div>
-        <div className={s.sidebarBottom}>
-          <nav className={s.nav} aria-label="Account and site"><NavLink to="/home"><House size={18} aria-hidden />Public site</NavLink></nav>
-          <button className={s.signout} onClick={signOut}><LogOut size={18} aria-hidden />Sign out</button>
-          <Notice type="error">{error}</Notice>
-        </div>
-      </aside>
+      <aside className={s.sidebar}>{sidebar(false)}</aside>
+      <dialog ref={drawerRef} id="workspace-navigation" className={s.drawer} aria-label="Workspace navigation"
+        onClose={() => { setOpen(false); menuRef.current?.focus() }}
+        onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeMenu() } }}
+        onClick={(event) => { if (event.target === event.currentTarget) closeMenu() }}>
+        {open && <div className={s.drawerBody}>
+          <div><Button buttonRef={closeRef} variant="secondary" aria-label="Close workspace navigation" onClick={closeMenu}><X size={18} aria-hidden /></Button></div>
+          {sidebar(true)}
+        </div>}
+      </dialog>
       <main id="main-content" tabIndex={-1} className={s.main}><Outlet /></main>
     </div>
   </>

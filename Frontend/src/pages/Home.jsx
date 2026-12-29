@@ -10,7 +10,7 @@ import s from './Home.module.css'
 
 const workflow = [
   [ClipboardList, 'Prepare your shipment', 'Enter the pickup and delivery addresses and add parcel details. Save a draft and return when you’re ready.'],
-  [PackageCheck, 'Book with cash on delivery', 'Review an itemized shipment quote and confirm the booking. The demo records the COD status during delivery.'],
+  [PackageCheck, 'Choose who pays the shipping charge', 'Review the quote. The sender can pay at pickup or the receiver can pay at delivery.'],
   [Truck, 'Follow shipment updates', 'Use the tracking reference to see recorded pickup, transit and delivery updates.']
 ]
 

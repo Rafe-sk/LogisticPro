@@ -45,7 +45,7 @@ describe('Auth Flow', () => {
     cy.get('#profile-submit').scrollIntoView().click()
 
     // 7. Wait for backend to write, then verify MongoDB
-    cy.url().should('include', '/home')
+    cy.url().should('include', '/dashboard')
     cy.task('findUserByEmail', TEST_EMAIL).then((user) => {
       expect(user, `User ${TEST_EMAIL} not found in MongoDB`).to.not.be.null
       expect(user.name).to.equal(PROFILE.name)

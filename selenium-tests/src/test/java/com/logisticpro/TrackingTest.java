@@ -23,7 +23,7 @@ public class TrackingTest extends BaseTest {
         clickWhenReady(By.id("profile-submit"));
 
         // Create order
-        clickWhenReady(By.id("hero-create-order"));
+        clickWhenReady(By.id("dashboard-create-order"));
         wait.until(ExpectedConditions.urlContains("/pickup"));
         wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("pickup-contact"))).sendKeys("9000000001");
         driver.findElement(By.id("pickup-address")).sendKeys("1 Track Ln");
@@ -47,7 +47,8 @@ public class TrackingTest extends BaseTest {
             By.cssSelector("a[href*='/tracking?id=TRK']"))).getText();
         Assert.assertTrue(reference.startsWith("TRK"), "Tracking reference should be present");
 
-        driver.get(FRONTEND_URL + "/home");
+        driver.manage().deleteAllCookies();
+        driver.get(FRONTEND_URL + "/");
         var input = wait.until(ExpectedConditions.visibilityOfElementLocated(By.cssSelector("#tracking-reference")));
         input.sendKeys(reference);
         input.submit();

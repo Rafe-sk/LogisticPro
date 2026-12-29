@@ -13,6 +13,7 @@ const typeDefs = `
         userid: String!
         orderID: String!
         status: String!
+        stage: String
         shipmentType: String
         assignmentState: String
         trackingReference: String
@@ -22,6 +23,7 @@ const typeDefs = `
         orderId: String!
         date: String!
         status: String!
+        stage: String
         totalAmount: Float!
         amountMinor: Int
         paymentStatus: String
@@ -65,6 +67,7 @@ const typeDefs = `
     type AssignedShipment {
         orderID: String!
         status: String!
+        stage: String
         shipmentType: String
         assignmentMode: String
         active: Boolean

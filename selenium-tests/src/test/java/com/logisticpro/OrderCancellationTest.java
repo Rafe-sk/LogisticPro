@@ -22,7 +22,7 @@ public class OrderCancellationTest extends BaseTest {
         clickWhenReady(By.id("profile-submit"));
 
         // Create order
-        clickWhenReady(By.id("hero-create-order"));
+        clickWhenReady(By.id("dashboard-create-order"));
         wait.until(ExpectedConditions.urlContains("/pickup"));
         wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("pickup-contact"))).sendKeys("9001110001");
         driver.findElement(By.id("pickup-address")).sendKeys("Cancel St 1");

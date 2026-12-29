@@ -1,6 +1,8 @@
 import Parcel, { parcelTypes } from '../models/parcelModel.js'
 import { booleanValue, fields, oneOf, pagination, text } from '../services/validation.js'
 import { calculateQuote, customerOrder, dimension, saveStage, shipmentWeight } from '../services/booking.js'
+import { hybridEnabled } from '../services/operations.js'
+import { parcelMeasurements, readPricing } from '../services/pricing.js'
 import { ownedOrder } from '../services/orders.js'
 
 export async function createParcel(req, res) {
@@ -8,14 +10,14 @@ export async function createParcel(req, res) {
     const parcelType = oneOf(input.parcelType, parcelTypes, 'parcel type')
     const document = parcelType === 'document'
     const parcel = {
-        parcelType, weight: shipmentWeight(input.weight, document),
+        parcelType, ...(hybridEnabled ? parcelMeasurements(input, await readPricing()) : { weight: shipmentWeight(input.weight, document) }),
         fragile: input.fragile === undefined ? false : booleanValue(input.fragile, 'fragile flag'),
         description: input.description === undefined ? '' : text(input.description, 'description', { max: 500, optional: true })
     }
-    if (!document) {
+    if (!hybridEnabled && !document) {
         for (const key of ['length', 'breadth', 'height']) parcel[key] = dimension(input[key])
     }
-    calculateQuote(parcel)
+    if (!hybridEnabled) calculateQuote(parcel)
     const order = await saveStage(req.principal, orderID, 'parcel', parcel, revision)
     res.status(201).json({ order: customerOrder(order) })
 }

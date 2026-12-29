@@ -1,3 +1,4 @@
+import Appearance from '../components/Appearance.jsx'
 import { workspaceHome } from '../logistics.js'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -17,7 +18,7 @@ function AuthLayout({ title, intro, wide, children }) {
     <main className={s.panel} id="main-content" tabIndex={-1}><div className={`${s.content} ${wide ? s.wide : ''}`}>
       <div className={s.mobileLogo}><Logo /></div>
       <Link className={s.back} to="/"><ArrowLeft size={16} aria-hidden /> Back to home</Link>
-      <header><h1>{title}</h1>{intro && <p>{intro}</p>}</header>
+      <header><div className={ui.head}><h1>{title}</h1><Appearance compact /></div>{intro && <p>{intro}</p>}</header>
       {children}
     </div></main>
   </div>
@@ -42,17 +43,17 @@ function useSubmission() {
 }
 
 export function Login() {
-  const navigate = useNavigate()
   const location = useLocation()
   const { busy, error, submit } = useSubmission()
   async function signIn(data) {
-    const { user } = await loginWithEmailAndPassword(data.get('email'), data.get('password'))
-    if (user.role !== 'user') return navigate(workspaceHome(user.role), { replace: true })
-    if (location.state?.createOrder || new URLSearchParams(location.search).get('redirect') === 'order') {
-      return navigate(await startOrder(), { replace: true })
-    }
-    const from = location.state?.from
-    navigate(from?.pathname?.startsWith('/') && !from.pathname.startsWith('//') ? from : user.role === 'user' ? '/home' : workspaceHome(user.role), { replace: true })
+    await loginWithEmailAndPassword(data.get('email'), data.get('password'), async (user) => {
+      const from = location.state?.from
+      let to = workspaceHome(user.role)
+      if (user.role === 'user' && (location.state?.createOrder || new URLSearchParams(location.search).get('redirect') === 'order')) {
+        to = await startOrder()
+      } else if (from?.pathname?.startsWith('/') && !from.pathname.startsWith('//')) to = from
+      return { key: location.key, to }
+    })
   }
   return <AuthLayout title="Welcome back" intro="Sign in to manage your shipments.">
     <form className={s.form} onSubmit={(event) => submit(event, signIn)}>
@@ -66,12 +67,11 @@ export function Login() {
 }
 
 export function Register() {
-  const navigate = useNavigate()
+  const location = useLocation()
   const { busy, error, submit } = useSubmission()
   return <AuthLayout title="Create account" intro="Create a LogisticPro account to book and manage shipments.">
     <form className={s.form} onSubmit={(event) => submit(event, async (data) => {
-      await registerWithEmailAndPassword(data.get('email'), data.get('password'))
-      navigate('/profileSetup')
+      await registerWithEmailAndPassword(data.get('email'), data.get('password'), () => ({ key: location.key, to: '/profileSetup' }))
     })}>
       <Field label="Email address" name="email" type="email" autoComplete="email" required />
       <PasswordField name="password" autoComplete="new-password" minLength={8} hint="Use at least 8 characters." />
@@ -90,7 +90,7 @@ export function ProfileSetup() {
     <form className={s.form} onSubmit={(event) => submit(event, async (data) => {
       await bookingRequest('/user/create', Object.fromEntries(data))
       await restoreSession()
-      navigate('/home')
+      navigate('/dashboard')
     })}>
       <div className={ui.fieldGrid}>
         <Field label="Full name" id="profile-name" name="name" autoComplete="name" required />
@@ -104,7 +104,7 @@ export function ProfileSetup() {
       </div>
       <Notice type="error">{error}</Notice>
       <div className={ui.actions}><Button id="profile-submit" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save and continue'}</Button>
-        {!busy && <ButtonLink variant="secondary" to="/home">Skip for now</ButtonLink>}</div>
+        {!busy && <ButtonLink variant="secondary" to="/dashboard">Skip for now</ButtonLink>}</div>
     </form>
   </AuthLayout>
 }

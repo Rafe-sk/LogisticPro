@@ -6,7 +6,7 @@ import { HttpError } from './http.js'
 
 export const hybridEnabled = config.mapsProvider !== 'disabled'
 export const system = { userid: 'system', role: 'system' }
-export const activeOrder = { $nin: ['draft', 'created', 'delivered', 'cancelled'] }
+export const activeOrder = { $nin: ['draft', 'created', 'delivered', 'returned', 'cancelled'] }
 
 export function role(principal, ...allowed) {
     if (!allowed.includes(principal.role)) throw new HttpError(403, 'Access denied')

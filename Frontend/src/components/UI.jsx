@@ -4,8 +4,8 @@ import { Check, Copy, Eye, EyeOff, PackageOpen } from 'lucide-react'
 import { statusLabel } from '../booking.js'
 import s from './UI.module.css'
 
-export function Button({ variant, className = '', children, ...props }) {
-  return <button type="button" className={`${s.button} ${s[variant] || ''} ${className}`} {...props}>{children}</button>
+export function Button({ variant, className = '', children, buttonRef, ...props }) {
+  return <button ref={buttonRef} type="button" className={`${s.button} ${s[variant] || ''} ${className}`} {...props}>{children}</button>
 }
 export function ButtonLink({ variant, className = '', children, ...props }) {
   return <Link className={`${s.button} ${s[variant] || ''} ${className}`} {...props}>{children}</Link>
@@ -40,7 +40,11 @@ export function Notice({ type, children }) {
   if (!children) return null
   return <div className={`${s.notice} ${s[type] || ''}`} role={type === 'error' ? 'alert' : 'status'}>{children}</div>
 }
-const tone = { draft: 'Amber', created: '', pending: 'Amber', confirmed: 'Blue', picked: 'Blue', intransit: 'Blue', at_origin: 'Blue', dispatched: 'Blue', intercity: 'Blue', at_destination: 'Blue', out_for_delivery: 'Blue', delivered: 'Green', collected: 'Green', cancelled: 'Red', void: 'Red' }
+const tone = { pickup_travelling: 'Blue', pickup_arrived: 'Blue', origin_travelling: 'Blue',
+  hub_arrived: 'Blue', hub_receipt_requested: 'Amber', hub_dispatch_ready: 'Amber', delivery_arrived: 'Blue',
+  return_hub_travelling: 'Return', sender_arrived: 'Return', draft: 'Amber', created: '', pending: 'Amber', confirmed: 'Blue', picked: 'Blue', intransit: 'Blue', at_origin: 'Blue', dispatched: 'Blue', intercity: 'Blue', at_destination: 'Blue', out_for_delivery: 'Blue', delivered: 'Green', collected: 'Green', delivery_failed: 'Red', reattempt_authorized: 'Amber',
+  return_requested: 'Return', return_in_progress: 'Return', return_in_transit: 'Return',
+  returning_to_sender: 'Return', returned: 'Return', return_uncollected: 'Return' }
 export function StatusBadge({ status }) {
   return <span className={`${s.badge} ${s['badge' + (tone[status] || '')] || ''}`}>{status ? statusLabel(status) : '—'}</span>
 }
@@ -80,7 +84,7 @@ export function Empty({ title, children, action, heading: Heading = 'h2' }) {
 export function Metric({ icon: Icon, label, value }) {
   return <div className={`${s.card} ${s.metric}`}><span className={s.metricIcon}><Icon size={20} aria-hidden /></span><div><div className={s.metricNum}>{value}</div><div className={s.metricLabel}>{label}</div></div></div>
 }
-export function ConfirmDialog({ title, children, onClose, onConfirm, confirmLabel }) {
+export function ConfirmDialog({ title, children, onClose, onConfirm, confirmLabel, cancelLabel = 'Keep shipment' }) {
   const ref = useRef(null)
   const id = useId()
   useEffect(() => {
@@ -97,7 +101,7 @@ export function ConfirmDialog({ title, children, onClose, onConfirm, confirmLabe
     <div className={s.stack}>
       <h2 id={id}>{title}</h2><p>{children}</p>
       <div className={s.actions}>
-        <Button variant="secondary" onClick={onClose}>Keep shipment</Button>
+        <Button variant="secondary" onClick={onClose}>{cancelLabel}</Button>
         <Button variant="danger" onClick={onConfirm}>{confirmLabel}</Button>
       </div>
     </div>

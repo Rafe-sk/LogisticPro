@@ -21,7 +21,7 @@ export async function queryWorkspace(query, variables, signal) {
 export function loadOrders(userid, signal) {
   return collectPages(async (limit, offset, abort) => {
     const data = await queryWorkspace(
-      'query History($userid:String!, $limit:Int!, $offset:Int!) { getOrdersByUser(userid:$userid, limit:$limit, offset:$offset) { orderId date status shipmentType assignmentState amountMinor paymentStatus trackingReference canCancel nextStep } }',
+      'query History($userid:String!, $limit:Int!, $offset:Int!) { getOrdersByUser(userid:$userid, limit:$limit, offset:$offset) { orderId date status stage shipmentType assignmentState amountMinor paymentStatus trackingReference canCancel nextStep } }',
       { userid, limit, offset }, abort
     )
     return data.getOrdersByUser

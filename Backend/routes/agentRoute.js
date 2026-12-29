@@ -1,10 +1,10 @@
 import express from 'express'
 import { requireAuth } from '../middleware/auth.js'
-import { booleanValue, fields, orderReference, pagination } from '../services/validation.js'
+import { booleanValue, fields, oneOf, orderReference, text, pagination } from '../services/validation.js'
 import { advanceShipment, agentOrder, assignedOrders } from '../services/booking.js'
 
 import Order from '../models/orderModel.js'
-import { hubAddresses, riderAvailability, riderTransition, riderView } from '../services/dispatch.js'
+import { confirmReturnTransfer, failDelivery, hubAddresses, riderAvailability, riderTransition, riderView } from '../services/dispatch.js'
 import { role } from '../services/operations.js'
 import { config } from '../config.js'
 
@@ -26,13 +26,26 @@ router.get('/shipments', async (req, res) => {
 })
 
 router.post('/transition', async (req, res) => {
-    const { orderID, status, codCollected } = fields(req.body, ['orderID', 'status', 'codCollected'])
+    const { orderID, status, codCollected, otp, key } = fields(req.body, ['orderID', 'status', 'codCollected', 'otp', 'key'])
     const id = orderReference(orderID)
     if (await Order.exists({ orderID: id, 'logistics.type': { $exists: true } })) {
-        const order = await riderTransition(req.principal, id, status, codCollected)
+        const order = await riderTransition(req.principal, id, text(status, 'shipment status'), codCollected, otp, key === undefined ? undefined : text(key, 'transition key'))
         return res.json(riderView(order, req.principal.userid, await hubAddresses([order])))
     }
+    if (otp !== undefined || key !== undefined) fields({ otp, key }, [])
     res.json(agentOrder(await advanceShipment(req.principal, id, status, codCollected)))
 })
 
+router.post('/delivery-failure', async (req, res) => {
+    const { orderID, attempt, reason, notes, atStop } = fields(req.body, ['orderID', 'attempt', 'reason', 'notes', 'atStop'])
+    const order = await failDelivery(req.principal, orderReference(orderID), attempt, reason, notes, atStop)
+    res.json(riderView(order, req.principal.userid, await hubAddresses([order])))
+})
+
+router.post('/return-transfer', async (req, res) => {
+    const { orderID, id, action } = fields(req.body, ['orderID', 'id', 'action'])
+    const order = await confirmReturnTransfer(req.principal, orderReference(orderID), text(id, 'transfer ID', { max: 40 }),
+        oneOf(action, ['release', 'receive'], 'custody action'))
+    res.json(riderView(order, req.principal.userid, await hubAddresses([order])))
+})
 export default router

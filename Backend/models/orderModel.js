@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import mongoose from 'mongoose'
 import { parcelTypes } from './parcelModel.js'
 
-export const shipmentStates = ['draft', 'confirmed', 'picked', 'intransit', 'at_origin', 'dispatched', 'intercity', 'at_destination', 'out_for_delivery', 'delivered', 'cancelled']
+export const shipmentStates = ['draft', 'confirmed', 'picked', 'intransit', 'at_origin', 'dispatched', 'intercity', 'at_destination', 'out_for_delivery', 'delivery_failed', 'reattempt_authorized', 'return_requested', 'return_in_progress', 'return_in_transit', 'returning_to_sender', 'returned', 'delivered', 'cancelled']
 const embedded = { _id: false }
 
 export const addressSnapshot = new mongoose.Schema({
@@ -28,7 +28,7 @@ const payment = new mongoose.Schema({
     currency: { type: String, enum: ['INR'], required: true },
     pricingVersion: { type: String, required: true },
     recordedAt: { type: Date, required: true }, collectedAt: Date,
-    collectionPoint: { type: String, enum: ['pickup', 'delivery'] }, collectedBy: String
+    collectionPoint: { type: String, enum: ['pickup', 'delivery'] }, collectedBy: String, payer: { type: String, enum: ['sender', 'receiver'] }, collectionAssignment: String, collectedAmountMinor: Number
 }, embedded)
 
 const event = new mongoose.Schema({
@@ -40,19 +40,20 @@ const event = new mongoose.Schema({
 }, embedded)
 
 const leg = new mongoose.Schema({
-    kind: { type: String, enum: ['direct', 'pickup', 'intercity', 'last_mile'] },
+    kind: { type: String, enum: ['direct', 'pickup', 'intercity', 'last_mile', 'return_direct', 'return_pickup', 'return_intercity', 'return_last_mile'] },
     state: { type: String, enum: ['waiting', 'pending', 'assigned', 'in_progress', 'complete', 'cancelled'] },
-    agent: String, areaIds: [String], fromHub: String, toHub: String,
+    milestone: String, agent: String, areaIds: [String], fromHub: String, toHub: String, lane: String,
+    fromPoint: { type: [Number], default: undefined }, toPoint: { type: [Number], default: undefined },
     route: { distance: Number, seconds: Number, lines: { type: [[[Number]]], default: undefined } }
 }, embedded)
 const assignment = new mongoose.Schema({
-    leg: String, agent: String, mode: { type: String, enum: ['automatic', 'manual'] },
+    id: String, leg: String, agent: String, mode: { type: String, enum: ['automatic', 'manual'] },
     actor: String, at: Date, endedAt: Date, outcome: String
 }, embedded)
 const logistics = new mongoose.Schema({
     type: { type: String, enum: ['direct', 'hub'] }, provider: String, lane: String,
     originArea: String, destinationArea: String, originHub: String, destinationHub: String,
-    originName: String, destinationName: String, activeLeg: Number,
+    originName: String, destinationName: String, activeLeg: Number, coordinationVersion: Number,
     custody: { type: String, enum: ['sender', 'agent', 'hub', 'recipient'] },
     assignmentState: { type: String, enum: ['pending', 'assigned', 'finished', 'cancelled'] },
     legs: [leg], assignments: [assignment]
@@ -72,6 +73,23 @@ const orderSchema = new mongoose.Schema({
     parcel: parcelSnapshot,
     payment,
     logistics,
+    price: mongoose.Schema.Types.Mixed,
+    handoverCode: { type: mongoose.Schema.Types.Mixed, select: false },
+    fulfillment: {
+        type: new mongoose.Schema({
+            attempt: Number,
+            failures: { type: [new mongoose.Schema({
+                attempt: Number, reason: String, notes: String, rider: String, assignment: String,
+                leg: String, custody: String, point: [Number], at: Date
+            }, embedded)], default: [] },
+            returnException: String,
+            transfer: { type: new mongoose.Schema({
+                id: String, from: String, to: String, approvedBy: String, requestedAt: Date, releasedAt: Date
+            }, embedded), default: undefined },
+            deliveryProof: { at: Date, actor: String, assignment: String, attempt: Number, method: String },
+            returnProof: { at: Date, actor: String, assignment: String, attempt: Number, method: String }
+        }, embedded), default: undefined
+    },
     events: { type: [event], default: undefined },
     agentId: String,
     assignedAt: Date,
@@ -85,6 +103,7 @@ orderSchema.index({ trackingReference: 1 }, { unique: true, sparse: true })
 orderSchema.index({ agentId: 1, createdAt: -1, _id: -1 })
 
 orderSchema.index({ 'logistics.type': 1, 'logistics.assignmentState': 1, _id: 1 })
+orderSchema.index({ 'fulfillment.transfer.to': 1 }, { sparse: true })
 orderSchema.index({ 'logistics.assignments.agent': 1, createdAt: -1 })
 orderSchema.index({ status: 1, agentId: 1 })
 orderSchema.index({ 'logistics.originHub': 1, status: 1 })

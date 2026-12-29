@@ -20,6 +20,7 @@ import orderRouter from './routes/orderRoute.js'
 import addressRouter from './routes/addressRoute.js'
 import parcelRouter from './routes/parcelRoute.js'
 import agentRouter from './routes/agentRoute.js'
+import notificationRouter from './routes/notificationRoute.js'
 import paymentRouter from './routes/paymentRoute.js'
 
 import { operationsRouter } from './routes/operationsRoute.js'
@@ -108,6 +109,7 @@ export async function start() {
     app.use('/parcel', parcelRouter)
     app.use('/payment', paymentRouter)
     app.use('/agent', agentRouter)
+    app.use('/notifications', notificationRouter)
     app.use('/ops', operationsRouter)
 
     let started = false

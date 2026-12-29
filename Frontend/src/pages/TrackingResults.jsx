@@ -24,7 +24,7 @@ function Tracking({ reference }) {
       <div><h2>Shipment history</h2><p className={ui.muted}>Shipment events are shown as they are recorded.</p></div>
       {shipment.shipmentType && <p>{shipmentType(shipment.shipmentType)}{shipment.assignmentState === 'pending' &&
         shipment.shipmentType === 'direct' ? ` · ${assignmentLabel('pending')}` : ''}</p>}
-      <ShipmentTimeline shipmentType={shipment.shipmentType} status={shipment.status} events={shipment.events} />
+      <ShipmentTimeline events={shipment.events} />
     </section>
   </>
 }

@@ -33,14 +33,13 @@ describe('Create Order Flow', () => {
     cy.get('#profile-submit').click()
 
     // Should be redirected to home
-    cy.url().should('include', '/home')
+    cy.url().should('include', '/dashboard')
 
     // Create Order -> starts order and navigates to /pickup
-    cy.intercept('POST', '**/api/order/details').as('lookupOrder')
-    cy.get('#hero-create-order').click()
+    cy.get('#dashboard-create-order').click()
     cy.url().should('include', '/pickup')
 
-    cy.wait('@lookupOrder').its('response.body.orderID').should('match', /^ORD/)
+    cy.location('search').should('match', /^\?draft=ORD[a-f0-9]{32}$/)
     cy.intercept('POST', '**/api/address/createPickupAddress').as('savePickup')
 
     // Fill Pickup

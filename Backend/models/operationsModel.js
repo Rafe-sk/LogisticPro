@@ -8,7 +8,7 @@ export const defaults = Object.freeze({
 export const Settings = mongoose.model('OperationsSettings', new Schema({
     _id: String, sequence: { type: Number, default: 0 }, networkVersion: { type: Number, default: 0 },
     directEnabled: Boolean, directKm: Number, directKg: Number, directCm: Number,
-    cutoffHour: Number, riderCapacity: Number
+    cutoffHour: Number, riderCapacity: Number, pricing: Schema.Types.Mixed
 }, options))
 
 export const Hub = mongoose.model('Hub', new Schema({

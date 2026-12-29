@@ -69,7 +69,7 @@ public class AuthTest extends BaseTest {
         System.out.println("[SIGNUP] Profile form filled ✓");
 
         clickWhenReady(By.id("profile-submit"));
-        wait.until(ExpectedConditions.urlToBe(FRONTEND_URL + "/home"));
+        wait.until(ExpectedConditions.urlToBe(FRONTEND_URL + "/dashboard"));
 
         // 8. Verify record in MongoDB
         try (MongoClient mongoClient = MongoClients.create(TestEnvironment.mongoUri() + "?directConnection=true")) {

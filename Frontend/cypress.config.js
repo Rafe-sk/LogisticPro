@@ -43,9 +43,16 @@ export default defineConfig({
     viewportHeight: 900,
     defaultCommandTimeout: 10000,
     supportFile: 'cypress/support/e2e.js',
+    excludeSpecPattern: process.env.TEST_LIFECYCLE === '1' ? [] : ['**/coordinated_lifecycle.cy.js'],
     setupNodeEvents(on, config) {
       const origin = assertIsolation(config.baseUrl)
       on('task', {
+        async lifecycleFixture() {
+          if (process.env.TEST_LIFECYCLE !== '1' || process.env.MAPS_PROVIDER !== 'demo') throw new Error('Use the isolated demo lifecycle profile')
+          const cwd = process.env.TEST_BACKEND_DIR || new URL('../Backend/', import.meta.url)
+          const { stdout } = await promisify(execFile)(process.execPath, ['scripts/lifecycle-fixture.js'], { cwd })
+          return JSON.parse(stdout)
+        },
         findUserByEmail(email) {
           return withUsers((users) => users.findOne({ email: syntheticEmail(email) }, {
             projection: { _id: 1, name: 1, phone: 1, city: 1, pincode: 1, state: 1, role: 1 }

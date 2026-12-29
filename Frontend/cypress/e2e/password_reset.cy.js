@@ -33,7 +33,7 @@ describe('Password Reset Flow', () => {
       cy.get("input[name='email']").type(TEST_EMAIL)
       cy.get("input[name='password']").type(NEW_PASSWORD, { log: false })
       cy.get('#login-btn').click()
-      cy.url().should('include', '/home')
+      cy.url().should('include', '/dashboard')
     })
   })
 

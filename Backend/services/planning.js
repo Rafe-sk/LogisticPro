@@ -43,7 +43,7 @@ export async function planShipment(order) {
         const route = await maps.route([pickup, delivery])
         if (route.distance <= settings.directKm * 1000) {
             return { networkVersion: settings.networkVersion, logistics: {
-                ...common, type: 'direct', legs: [{ kind: 'direct', state: 'pending', areaIds: [...new Set([originArea, destinationArea])], route }]
+                ...common, type: 'direct', legs: [{ kind: 'direct', state: 'pending', fromPoint: pickup, toPoint: delivery, areaIds: [...new Set([originArea, destinationArea])], route }]
             } }
         }
     }
@@ -64,9 +64,9 @@ export async function planShipment(order) {
         ...common, type: 'hub', lane: id(lane._id), originHub: id(originHub._id), destinationHub: id(destinationHub._id),
         originName: originHub.name, destinationName: destinationHub.name,
         legs: [
-            { kind: 'pickup', state: 'pending', toHub: id(originHub._id), areaIds: [originArea], route: first },
-            { kind: 'intercity', state: 'waiting', fromHub: id(originHub._id), toHub: id(destinationHub._id), areaIds: [originArea, destinationArea], route: middle },
-            { kind: 'last_mile', state: 'waiting', fromHub: id(destinationHub._id), areaIds: [destinationArea], route: last }
+            { kind: 'pickup', state: 'pending', fromPoint: pickup, toPoint: originHub.point, toHub: id(originHub._id), areaIds: [originArea], route: first },
+            { kind: 'intercity', state: 'waiting', fromPoint: originHub.point, toPoint: destinationHub.point, fromHub: id(originHub._id), toHub: id(destinationHub._id), areaIds: [originArea, destinationArea], route: middle },
+            { kind: 'last_mile', state: 'waiting', fromPoint: destinationHub.point, toPoint: delivery, fromHub: id(destinationHub._id), areaIds: [destinationArea], route: last }
         ]
     } }
 }
@@ -76,7 +76,14 @@ export function plannedView(logistics, legs = logistics.legs) {
         type: logistics.type, provider: logistics.provider, originName: logistics.originName, destinationName: logistics.destinationName,
         assignmentState: logistics.assignmentState, custody: logistics.custody,
         activeLeg: logistics.legs[logistics.activeLeg]?.kind,
-        legs: legs.map(({ kind, state, route }) => ({ kind, state, route })),
+        legs: legs.map(({ kind, state, route, fromPoint, toPoint }) => ({ kind, state, route, fromPoint, toPoint })),
         roadSeconds: legs.reduce((total, leg) => total + (leg.route?.seconds || 0), 0)
     }
+}
+
+export function hubNameForEvent(logistics, hub) {
+    if (!logistics || !hub) return undefined
+    if (hub === logistics.originHub) return logistics.originName
+    if (hub === logistics.destinationHub) return logistics.destinationName
+    return undefined
 }

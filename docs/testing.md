@@ -56,6 +56,7 @@ Verify `curl --fail "$TEST_FRONTEND_URL/api/healthz"` returns `ready: true` and 
 | Suite | Command from repository root |
 | --- | --- |
 | Backend regression | `npm --prefix Backend test` |
+| Frontend unit tests | `node --test Frontend/test/pricingUnits.test.js` |
 | Cypress | `npm --prefix Frontend run cypress:run` |
 | Cypress booking only | `npm --prefix Frontend run cypress:run -- --spec cypress/e2e/create_order.cy.js` |
 | Selenium | `mvn -B -f selenium-tests/pom.xml test` |
@@ -75,15 +76,22 @@ kill "$(cat "$LP_TEST_DIR/mongo.pid")"
 
 Keep test mailboxes, browser logs and reports private. Dispose of the per-run directory after stopping the services. Git ignores generated test reports, screenshots, videos and logs. Versioned visual evidence lives under `docs/screenshots/`.
 
-## Phase 7 integration and browser verification
+## Hybrid and coordinated workflows
 
-Start the isolated replica set described in the [Phase 7 setup guide](phase7-demo.md). Use a different database name from the browser demo.
+Start the isolated replica set described in the [local setup guide](demo.md#start-the-isolated-services). Use separate databases for the backend suite and the browser demo.
 
 ```sh
-export TEST_HYBRID_MONGODB_URI="mongodb://127.0.0.1:27029/logisticpro_test_hybrid_$(openssl rand -hex 8)"
+export TEST_HYBRID_MONGODB_URI="mongodb://127.0.0.1:27038/logisticpro_test_hybrid_$(openssl rand -hex 8)"
 npm --prefix Backend test
 ```
 
-Keep `TEST_MONGODB_URI` and `RECOVERY_MAILBOX_DIR` set for the legacy backend cases. Alternatively, run just Phase 7 with `node --test Backend/test/hybrid.test.js`. The hybrid test uses its own API process and private mailbox. Set `TEST_HYBRID_API_PORT` to use a port other than 18712. Geoapify test responses are stubbed, so tests require zero provider credits.
+Keep `TEST_MONGODB_URI` and `RECOVERY_MAILBOX_DIR` set for the legacy cases. The hybrid tests start their own API and mailbox. Set `TEST_HYBRID_API_PORT` to override port 18712. They stub Geoapify responses and consume no provider credits.
 
-Repeat the [role walkthrough](phase7-demo.md#direct-delivery-and-deferred-dispatch) in independent Chrome sessions at desktop and mobile widths. Verify automatic status refresh, keyboard access to the filter and confirm controls, the planned route, reference verification, and visibility boundaries between hub managers. See the [Phase 7 report](../PHASE_7_REPORT.md) for recorded results and screenshots.
+Run the default browser suites with the disabled-provider profile shown above. To run the coordinated browser scenarios, use a separate test-mode service with `MAPS_PROVIDER=demo` and the disposable replica set. Export `TEST_LIFECYCLE=1`, `TEST_FRONTEND_URL`, `TEST_BACKEND_DIR` and `TEST_MONGODB_URI`. Export the same backend test environment for the fixture process, including the matching database URI, origin and private mailbox.
+
+```sh
+npm --prefix Frontend run cypress:run -- --spec cypress/e2e/coordinated_lifecycle.cy.js
+mvn -B -f selenium-tests/pom.xml test -Dtest=CoordinationTest
+```
+
+The latest isolated local run passed 31 backend tests, 2 frontend unit tests, 23 Cypress tests (21 default and two coordinated), 7 Selenium tests (six default and one coordinated), and 16 JMeter samples. Frontend lint and the production build passed. For manual spot checks, use the [role walkthrough](demo.md#direct-delivery-and-deferred-dispatch) in independent sessions. Verify Light and Dark modes at mobile and desktop widths, and keep screenshots free of private data and handover codes.

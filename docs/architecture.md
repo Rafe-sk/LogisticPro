@@ -67,3 +67,48 @@ flowchart TD
 ```
 
 The road estimate covers driving along the planned route. Handling, pickup wait and hub scheduling can affect delivery time. Public tracking publishes coarse recorded stages and timestamps. Only customers and assigned agents get authorized planned geometry, and agents receive the geometry and stop details for their own active leg. Hub managers see references and logical custody without customer addresses.
+
+## Phase 8 quote, payment and proof
+
+```mermaid
+flowchart LR
+    Draft["Draft revision + actual weight + three dimensions"] --> Route["Provider verifies stops and plans road legs"]
+    Rules["Direct or hub pricing version"] --> Quote
+    Route --> Quote["Itemized INR quote + payer + review reference"]
+    Quote --> Lock["Recompute then compare under network transaction lock"]
+    Lock --> Snapshot["Immutable booked route and price"]
+    Snapshot --> Pickup["Pickup: collect only when sender pays"]
+    Pickup --> Last["Final rider starts delivery"]
+    Last --> Code["Customer issues recipient-purpose code"]
+    Code --> Commit["Transaction verifies code, records cash if due, proof, custody and capacity"]
+    Commit --> PDF["On-demand receipt or proof PDF"]
+    Snapshot --> Label["Private label PDF with public tracking QR"]
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> OutForDelivery
+    OutForDelivery --> Delivered: Recipient code + cash if due
+    OutForDelivery --> Review: First physical failure; rider retains parcel
+    Review --> OutForDelivery: Admin authorizes attempt 2; rider starts it
+    Review --> Requested: Admin authorizes early return
+    OutForDelivery --> Requested: Second physical failure
+    Requested --> Requested: Reverse lane or route missing; custody unchanged
+    Requested --> DirectReturn: Direct route verified
+    Requested --> DestinationHub: Rider takes parcel to destination hub
+    DestinationHub --> ReverseTransit: Receipt, assignment and dispatch
+    ReverseTransit --> OriginHub: Hub records receipt
+    OriginHub --> SenderHandover: Assign and dispatch final return leg
+    DirectReturn --> SenderHandover: Rider starts final stop
+    SenderHandover --> Returned: Distinct return-purpose code
+```
+
+The authenticated owner issues a short-lived code only when an assigned rider has reached a handover state. The rider submits it; the server uses a domain-separated keyed digest bound to the shipment, purpose, attempt, state and active assignment. First and second failure are physical events, independent of incorrect OTP entries. A failure records the final rider's acknowledgement of an attempt at the planned destination and retains their reservation. A return route starts from that recorded location. The first return leg retains the current holder until a verified return to the sender or hub receipt. Reverse hub transport requires an explicitly active reverse lane.
+
+Anonymous visitors can use the landing page, sign-in, registration and tracking. The application waits for server session restoration before redirecting authenticated visitors to their canonical role destination. The sign-in redirect preserves authorized deep links. Role and resource checks remain server-side. The browser stores the Light or Dark preference locally and defaults to Light. PDFs use an independent print palette.
+
+## Coordinated shipments and notifications
+
+For routed bookings confirmed since Phase 10, the active leg stores its intermediate milestone independently of custody. Arrival and readiness record progress. Hub receipt and release move custody in a transaction. The corresponding transition keys bind requests to the current assignment and attempt. Earlier bookings continue along their saved workflow and their timelines display recorded events only. See the [local role walkthrough](demo.md#hub-delivery) for the coordinated sequence.
+
+Versioned prices store the booked amounts and any available breakdown metadata. Collection records are written with the verified physical step. Returns preserve previously collected cash and do not trigger a receiver charge. Document downloads recheck shipment ownership or hub scope. Label QR codes use the configured public frontend origin. Inbox writes use the same operational transaction and a unique recipient and event key.

@@ -24,6 +24,6 @@
   overflow-wrap: anywhere;
 }
 .options li:hover, .options [aria-selected='true'] {
-  background: #edf3fa;
-  color: #173352;
+  background: var(--highlight);
+  color: var(--ink);
 }

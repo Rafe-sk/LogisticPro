@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { bookingRequest } from '../booking.js'
+import { addressText } from '../display.js'
 import { loadAddresses } from '../workspaceData.js'
 import { useResource } from '../useResource.js'
 import { Button, Field, Notice } from './UI.jsx'
@@ -35,7 +36,7 @@ export default function SavedAddressPicker({ kind, form, onApply }) {
   if (!entries.length && !active) return null
   return <div className={`${s.saved} ${ui.tight}`}>
     <Field label="Use a saved address" value={active} onChange={select} options={[
-      ['', 'Choose a saved address'], ...entries.map(({ addressId, address }) => [addressId, `${address.address}, ${address.city} ${address.pincode}`])
+      ['', 'Choose a saved address'], ...entries.map(({ addressId, address }) => [addressId, addressText(address)])
     ]} />
     {active && <div><Button variant="secondary" disabled={saving || resource.loading} onClick={update}>{saving ? 'Updating…' : 'Update saved address'}</Button></div>}
     {message && <Notice type={message.type}>{message.text}</Notice>}

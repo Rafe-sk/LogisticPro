@@ -29,9 +29,9 @@ public class CreateOrderTest extends BaseTest {
 
         clickWhenReady(By.id("profile-submit"));
 
-        // Should be on /home and be able to create order
-        wait.until(ExpectedConditions.urlContains("/home"));
-        clickWhenReady(By.id("hero-create-order"));
+        // Should be on /dashboard and be able to create order
+        wait.until(ExpectedConditions.urlContains("/dashboard"));
+        clickWhenReady(By.id("dashboard-create-order"));
         wait.until(ExpectedConditions.urlContains("/pickup"));
 
         // Fill pickup

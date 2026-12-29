@@ -1,3 +1,4 @@
+import { customerStage } from '../services/lifecycle.js'
 import Order from '../models/orderModel.js'
 import Payment from '../models/paymentModel.js'
 import Parcel from '../models/parcelModel.js'
@@ -39,19 +40,19 @@ export async function getOrderByOrderID(req, res) {
 }
 
 export async function getQuote(req, res) {
-    const { orderID } = fields(req.body, ['orderID'])
-    res.json(await quoteHybrid(await ownedOrder(req.principal, orderID)))
+    const { orderID, payer } = fields(req.body, ['orderID', 'payer'])
+    res.json(await quoteHybrid(await ownedOrder(req.principal, orderID), payer))
 }
 
 export async function trackOrder(req, res) {
     const { orderID } = fields(req.body, ['orderID'])
     const ref = orderReference(orderID)
-    const order = await Order.findOne({ trackingReference: ref }).select('trackingReference status events.status events.at createdAt logistics.type logistics.assignmentState -_id').lean()
+    const order = await Order.findOne({ trackingReference: ref }).select('trackingReference status events.status events.at events.leg createdAt logistics.type logistics.assignmentState logistics.activeLeg logistics.coordinationVersion logistics.legs.milestone -_id').lean()
     if (!order) throw new HttpError(404, 'Tracking reference not found')
     res.json({
-        orderID: order.trackingReference, status: order.status, createdAt: order.createdAt,
+        orderID: order.trackingReference, status: customerStage(order), createdAt: order.createdAt,
         shipmentType: order.logistics?.type, assignmentState: order.logistics?.assignmentState,
-        events: (order.events || []).map(({ status, at }) => ({ status, at }))
+        events: (order.events || []).filter(({ status }) => status !== 'hub_dispatch_ready').map(({ status, at, leg }) => ({ status, at, ...(order.logistics?.type && leg ? { leg } : {}) }))
     })
 }
 

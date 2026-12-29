@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import { customerStage } from './lifecycle.js'
+import { notifyShipment } from './notifications.js'
 import Order from '../models/orderModel.js'
 import { HttpError } from './http.js'
 import { ownedOrder } from './orders.js'
@@ -7,19 +9,24 @@ import { oneOf, parcelMeasurement } from './validation.js'
 
 import { cancelHybrid, wakeDispatch } from './dispatch.js'
 import { operation, record, role, hybridEnabled } from './operations.js'
-import { planShipment, plannedView } from './planning.js'
+import { hubNameForEvent, planShipment, plannedView } from './planning.js'
+import { dimensions, parcelMeasurements, payerValue, pricePlan, pricingView, readPricing } from './pricing.js'
+import { documentTypes } from './documents.js'
+import { fulfillmentView } from './proof.js'
 
 export const workflowVersion = 1
 export const agentNext = Object.freeze({ confirmed: 'picked', picked: 'intransit', intransit: 'delivered' })
 const sortByRecent = { createdAt: -1, _id: -1 }
 export const mutable = (order) => order.workflowVersion === workflowVersion && order.status === 'draft'
 export const cancellable = (order) => order.workflowVersion === workflowVersion && ['draft', 'confirmed'].includes(order.status)
-export const nextStep = (order) => !order.pickup ? 'pickup' : !order.delivery ? 'delivery' : !order.parcel ? 'parcel' : 'payment'
+export const nextStep = (order) => !order.pickup ? 'pickup' : !order.delivery ? 'delivery' : (!order.parcel || (hybridEnabled && dimensions.some((key) => !order.parcel[key]))) ? 'parcel' : 'payment'
 
 export function customerOrder(order) {
     const { orderID, status, revision, trackingReference, pickup, delivery, parcel, payment, events, createdAt } = order
-    return { orderID, status, revision, trackingReference, pickup, delivery, parcel, payment, events: events || [], createdAt,
+    return { orderID, status, stage: customerStage(order), revision, trackingReference, pickup, delivery, parcel, payment, events: (events || []).map(({ status, at, leg, hub, actorId, actorRole }) =>
+            ({ status, at, leg, actorId, actorRole, hubName: hubNameForEvent(order.logistics, hub) })), createdAt,
         logistics: order.logistics ? plannedView(order.logistics) : undefined,
+        price: order.price, documents: documentTypes(order), fulfillment: fulfillmentView(order),
         mapsAvailable: hybridEnabled, legacy: order.workflowVersion !== workflowVersion, canCancel: cancellable(order),
         nextStep: mutable(order) ? nextStep(order) : null }
 }
@@ -127,19 +134,25 @@ function event(status, principal, actorRole, at = new Date()) {
     return { status, at, actorId: principal.userid, actorRole }
 }
 
-function planReference(plan) {
-    return createHash('sha256').update(JSON.stringify([
-        plan.networkVersion, plan.logistics.provider, plan.logistics.type, plan.logistics.lane
-    ])).digest('hex')
-}
-
-export async function quoteHybrid(order) {
-    const quote = quoteBooking(order)
+async function reviewedQuote(order, payer) {
+    if (!mutable(order)) throw new HttpError(409, 'Only active drafts can be quoted')
+    if (!hybridEnabled) return { quote: quoteBooking(order) }
+    if (!order.pickup || !order.delivery || !order.parcel) throw new HttpError(409, 'Complete pickup, delivery and parcel details first')
+    const rules = await readPricing()
+    parcelMeasurements(order.parcel, rules)
     const plan = await planShipment(order)
-    return { ...quote, ...(plan ? { logistics: plannedView(plan.logistics), planReference: planReference(plan) } : {}) }
+    const quote = pricePlan(order.parcel, plan.logistics, rules, payerValue(payer))
+    const planReference = createHash('sha256').update(JSON.stringify([
+        order.orderID, order.revision, plan.networkVersion, quote, plan.logistics
+    ])).digest('hex')
+    return { plan, quote: { ...quote, revision: order.revision, logistics: plannedView(plan.logistics), planReference } }
 }
 
-export async function confirmBooking(principal, orderID, revision, method, expectedPlan) {
+export async function quoteHybrid(order, payer) {
+    return (await reviewedQuote(order, payer)).quote
+}
+
+export async function confirmBooking(principal, orderID, revision, method, expectedPlan, payer) {
     role(principal, 'user')
     oneOf(method, ['COD'], 'payment method')
     checkRevision(revision)
@@ -147,12 +160,12 @@ export async function confirmBooking(principal, orderID, revision, method, expec
     const alreadyBooked = (record) => record.workflowVersion === workflowVersion && record.payment &&
         !['draft', 'cancelled'].includes(record.status)
     if (alreadyBooked(order)) return { order, confirmed: false }
-    const quote = quoteBooking(order)
     if (revision !== order.revision) throw conflict()
-    const plan = await planShipment(order)
-    if (expectedPlan !== undefined && (!plan || expectedPlan !== planReference(plan))) {
-        throw new HttpError(409, 'The delivery plan changed. Review the updated quote before confirming.')
+    const { plan, quote } = await reviewedQuote(order, payer)
+    if (plan && expectedPlan !== quote.planReference) {
+        throw new HttpError(409, 'Price or delivery plan changed. Review the updated quote before confirming.')
     }
+    const { revision: ignoredRevision, planReference, logistics, ...price } = quote
     const at = new Date()
     const filter = { _id: order._id, userid: principal.userid, status: 'draft', revision,
         pickup: { $exists: true }, delivery: { $exists: true }, parcel: { $exists: true } }
@@ -160,17 +173,21 @@ export async function confirmBooking(principal, orderID, revision, method, expec
         $set: {
             status: 'confirmed', trackingReference: 'TRK' + randomBytes(16).toString('hex'),
             payment: { method, status: 'pending', amountMinor: quote.amountMinor, currency: quote.currency,
-                pricingVersion: quote.pricingVersion, recordedAt: at, ...(plan ? { collectionPoint: 'delivery' } : {}) },
-            ...(plan ? { logistics: plan.logistics } : {})
+                pricingVersion: quote.pricingVersion, recordedAt: at, ...(plan ? { payer: quote.payer, collectionPoint: quote.payer === 'sender' ? 'pickup' : 'delivery' } : {}) },
+            ...(plan ? { logistics: { ...plan.logistics, coordinationVersion: 1 }, price, fulfillment: { attempt: 1 } } : {})
         },
         $unset: { openDraft: '' }, $inc: { revision: 1 },
         $push: { events: { $each: [event('confirmed', principal, 'customer', at),
             ...(plan ? [event('awaiting_assignment', principal, 'customer', at)] : [])] } }
     }
     const updated = plan ? await operation(principal, async (session, settings) => {
+        if (pricingView(settings).version !== quote.version) throw new HttpError(409, 'Price changed. Review the updated quote before confirming.')
         if (settings.networkVersion !== plan.networkVersion) throw new HttpError(409, 'The service network changed. Review the shipment again.')
         const confirmed = await Order.findOneAndUpdate(filter, update, { session, returnDocument: 'after', runValidators: true })
-        if (confirmed) await record(session, principal, 'shipment.confirmed', orderID, { type: plan.logistics.type })
+        if (confirmed) {
+            await record(session, principal, 'shipment.confirmed', orderID, { type: plan.logistics.type })
+            await notifyShipment(session, confirmed, 'confirmed', at)
+        }
         return confirmed
     }) : await change(filter, update)
     if (updated) {
@@ -226,7 +243,7 @@ export function agentOrder(order) {
 
 export async function assignedOrders(principal, { limit, offset }) {
     requireAgent(principal)
-    return Order.find({ workflowVersion, $or: [{ agentId: principal.userid }, { 'logistics.assignments.agent': principal.userid }] }).sort(sortByRecent).skip(offset).limit(limit)
+    return Order.find({ workflowVersion, $or: [{ agentId: principal.userid }, { 'logistics.assignments.agent': principal.userid }, { 'fulfillment.transfer.to': principal.userid }] }).sort(sortByRecent).skip(offset).limit(limit)
 }
 
 export async function advanceShipment(principal, orderID, status, codCollected) {

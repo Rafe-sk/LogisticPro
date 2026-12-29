@@ -1,3 +1,4 @@
+import { customerStage, recordedStage } from '../services/lifecycle.js'
 import { GraphQLError } from 'graphql'
 import User from '../models/userModel.js'
 import Order from '../models/orderModel.js'
@@ -36,7 +37,7 @@ export default {
         assignedShipments: validated(async (page, principal) => {
             const orders = await assignedOrders(principal, pagination(page))
             return orders.map((order) => ({
-                orderID: order.orderID, status: order.status, shipmentType: order.logistics?.type,
+                orderID: order.orderID, status: order.status, stage: recordedStage(order), shipmentType: order.logistics?.type,
                 assignmentMode: order.logistics?.assignments.findLast((entry) => entry.agent === principal.userid)?.mode,
                 active: order.agentId === principal.userid && !['delivered', 'cancelled'].includes(order.status)
             }))
@@ -57,7 +58,8 @@ export default {
         }),
         getOrder: validated(async ({ userid, orderID }, principal) => {
             enforceIdentity(principal, userid, 'userid', objectId)
-            return ownedOrder(principal, orderID)
+            const order = await ownedOrder(principal, orderID)
+            return { ...order.toObject(), stage: customerStage(order) }
         }),
         getOrdersByUser: validated(async ({ userid, ...page }, principal) => {
             enforceIdentity(principal, userid, 'userid', objectId)
@@ -67,7 +69,7 @@ export default {
                 { $sort: resultOrder },
                 { $skip: offset },
                 { $limit: limit },
-                { $project: { orderID: 1, createdAt: 1, status: 1, totalAmount: 1, trackingReference: 1, workflowVersion: 1, payment: 1, pickup: 1, delivery: 1, parcel: 1, 'logistics.type': 1, 'logistics.assignmentState': 1 } },
+                { $project: { orderID: 1, createdAt: 1, status: 1, totalAmount: 1, trackingReference: 1, workflowVersion: 1, payment: 1, pickup: 1, delivery: 1, parcel: 1, 'logistics.type': 1, 'logistics.assignmentState': 1, 'logistics.activeLeg': 1, 'logistics.coordinationVersion': 1, 'logistics.legs.milestone': 1 } },
                 {
                     $lookup: {
                         from: Payment.collection.name,
@@ -86,7 +88,7 @@ export default {
                 orderId: order.orderID,
                 shipmentType: order.logistics?.type, assignmentState: order.logistics?.assignmentState,
                 date: order.createdAt?.toISOString().split('T')[0] || '',
-                status: order.status,
+                status: order.status, stage: customerStage(order),
                 totalAmount: order.payment ? order.payment.amountMinor / 100 : order.payments[0]?.price ?? order.totalAmount ?? 0,
                 amountMinor: order.payment?.amountMinor,
                 paymentStatus: order.payment?.status,

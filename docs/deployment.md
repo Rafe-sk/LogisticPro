@@ -65,7 +65,7 @@ If the frontend hostname is pending, use a controlled staging domain you intend 
 
 After network access is configured, manually deploy the approved revision. Verify that the assigned Render HTTPS URL serves `GET /healthz` with HTTP 200 and `{"ready":true}`. Use the service dashboard and sanitized logs to diagnose missing configuration, SRV/TLS, database access or index failures. Production health has no `isolatedTest` marker. [Render Node version](https://render.com/docs/node-version)
 
-After approval, configure the free Geoapify project and enter the staging service coverage and lane records. See the [Geoapify configuration guide](phase7-demo.md#geoapify-free-plan-setup) and [database reference](database.md). The API checks the MongoDB topology and executes a transaction probe before accepting hybrid traffic.
+After approval, configure the free Geoapify project and enter the staging service coverage and lane records. See the [Geoapify configuration guide](demo.md#geoapify-free-plan-setup) and [database reference](database.md). The API checks the MongoDB topology and executes a transaction probe before accepting hybrid traffic.
 
 ## 6. Create the Vercel frontend project
 
@@ -111,7 +111,7 @@ A Vercel staging gate alone only protects Vercel traffic. Before inviting tester
 - Use two controlled customer accounts to check that one cannot open or cancel the other’s private order through REST. GraphQL should reject requests for another customer’s account and order data. Verify a customer receives 403 from the agent-only API.
 - Provision the administrator with `node scripts/operations.js provision-admin EMAIL` in an operator-controlled environment with access to the staging database and API settings. Supply the password via stdin from a private terminal or approved secret mechanism. The command creates a new account and records the provisioning audit event.
 - Configure staging’s private mail provider, then invite staff through **Riders** and **Hub managers**. Use receiving mailboxes controlled by the test team. Verify role isolation and cross-hub refusal, disable an account, and check that its existing browser session loses access.
-- Run the direct, deferred dispatch and intercity scenarios in the [role walkthrough](phase7-demo.md) using addresses and routes authorized for the staging network. Verify live provider responses, planned route attribution and the public tracking disclosure boundary.
+- Run the direct, deferred dispatch and intercity scenarios in the [role walkthrough](demo.md) using addresses and routes authorized for the staging network. Verify live provider responses, planned route attribution and the public tracking disclosure boundary.
 
 ### Hosted demonstration and retention
 
@@ -131,6 +131,25 @@ After the owner approves publication and the hosted checks pass on the canonical
 
 ### Historical credential rotation
 
-- Treat historical JWT signing values documented in the [Phase 5 report](../PHASE_5_REPORT.md#outstanding-credential-actions) as exposed. Before publishing, confirm that no environment still relies on them. Replace reused secrets with new per-environment keys, coordinate a restart across instances and invalidate surviving legacy sessions.
+- Treat historical hardcoded JWT signing material as exposed. A legacy Firebase browser key is also present in Git history. Before publishing, confirm that no environment still relies on them. Replace reused secrets with new per-environment keys, coordinate a restart across instances and invalidate surviving legacy sessions.
 - If the retired identity-provider project still exists, review key restrictions, data access rules and billing. Retire unused keys and review any retained legacy recovery data with its owner.
 - Keep Git history intact unless the owner separately approves a rewrite. Deleting or rewriting historical files does not substitute for rotating any credential that was exposed.
+
+## PDF and handover verification
+
+Keep `APP_ORIGIN` set to the canonical HTTPS frontend origin because shipping labels encode that origin in the tracking QR. Confirm private PDF downloads through the same-origin proxy. Confirm replica-set transactions, configure demonstration prices and verify live provider coverage before approved staging use.
+
+Rotate JWT credentials through the existing coordinated session procedure. Active handover codes also become invalid when this key rotates. Issue a fresh customer code after rotation. Keep codes and browser-side tile keys out of operational logs, and accept OTPs only through the rider workflow.
+
+## Configuration profiles
+
+| Profile | Configuration |
+| --- | --- |
+| Local legacy or smoke | `MAPS_PROVIDER=disabled` permits a standalone MongoDB and the legacy workflow. |
+| Local coordinated demo | Set `MAPS_PROVIDER=demo` on a separate local replica-set database and seed that disposable database only. Use the seeded PINs and fictional addresses. |
+| Local live-provider check | Set `MAPS_PROVIDER=geoapify`, keep the server key private, and verify active real service areas and lanes. Synthetic addresses and demo network records are outside live serviceability. |
+| Hosted preview | Requires HTTPS, Geoapify, a transaction-capable MongoDB deployment and a canonical frontend origin. Use verified mail delivery to invite staff; recovery disabled is suitable for initial health checks only. |
+
+Set the profile in the intended backend environment file and restart the API. Confirm readiness through the Vite proxy or hosted frontend origin. Keep the optional frontend tile key origin-restricted and rebuild when that key changes. Avoid switching provider against the database used for an unrelated demo.
+
+Vercel external rewrites, Render Node web services and Atlas deployments with replica-set transactions fit the current architecture. This does not verify the deployed proxy behavior. Before sign-in, confirm the upstream rewrite reaches `/healthz`, and check cookie forwarding, `Origin`, `Sec-Fetch-Site` and `Cache-Control` through the canonical hostname. Validate direct SPA routes and shipping-label QR URLs against that same hostname. Render Free can spin down, pausing background dispatch while the service is asleep. [Vercel rewrites](https://vercel.com/docs/routing/rewrites), [Render Free](https://render.com/docs/free), [Render Node versions](https://render.com/docs/node-version), [Atlas client connections](https://www.mongodb.com/docs/atlas/driver-connection/), [MongoDB transaction requirements](https://www.mongodb.com/docs/manual/core/transactions-production-consideration/)

@@ -40,3 +40,24 @@ temp/
 *.jks
 service-account*.json
 credentials*.json
+
+# Editor and tool-generated local files
+.vscode/
+.idea/
+.eslintcache
+*.tsbuildinfo
+*.stackdump
+
+# Local development history and screenshots
+/PHASE_[5-9]_REPORT.md
+/PHASE_10_REPORT.md
+/PHASE_11_REPORT.md
+/docs/coursework/jenkins.md
+/docs/screenshots/phase-[0-9]*/
+/docs/screenshots/phase[0-9]*/
+
+# Local audit history and superseded walkthroughs
+/docs/reports/AUDIT_REPORT.md
+/docs/reports/PHASE_[1-4]_REPORT.md
+/docs/phase7-demo.md
+/docs/phase8-demo.md

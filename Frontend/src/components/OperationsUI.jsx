@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { statusLabel } from '../booking.js'
-import { legLabel } from '../logistics.js'
+import { eventLabel, legLabel } from '../logistics.js'
 import { Button, Empty, Field, RecordedTime } from './UI.jsx'
 import ResourceStatus from './ResourceStatus.jsx'
 import ui from './UI.module.css'
@@ -26,22 +26,25 @@ export function PageTable({ resource, columns, label, offset, onPage }) {
   </div>
 }
 
-export function SearchForm({ filter, filters = [], onSearch, placeholder = 'Search' }) {
+export function SearchForm({ filter, filters = [], onSearch, onClear, placeholder = 'Search' }) {
+  const [draft, setDraft] = useState(filter)
+  const change = ({ target: { name, value } }) => setDraft((previous) => ({ ...previous, [name]: value }))
   return <form className={`${ui.card} ${s.toolbar}`} onSubmit={(event) => {
     event.preventDefault()
-    onSearch(Object.fromEntries(new FormData(event.currentTarget)))
+    onSearch(draft)
   }}>
-    <Field label={placeholder} name="q" type="search" maxLength={100} defaultValue={filter.q || ''} />
+    <Field label={placeholder} name="q" type="search" maxLength={100} value={draft.q || ''} onChange={change} />
     {filters.map(([name, label, choices]) => <Field key={name} name={name}
-      label={label} options={choices} defaultValue={filter[name] || ''} />)}
+      label={label} options={choices} value={draft[name] || ''} onChange={change} />)}
     <Button type="submit" variant="secondary">Apply filters</Button>
+    <Button variant="secondary" onClick={() => { setDraft({}); onClear() }}>Clear filters</Button>
   </form>
 }
 
 export function History({ events, assignments = [] }) {
   return <details><summary>View history</summary>
     {events.length ? <ul>{events.map((event) => <li key={`${event.at}-${event.status}-${event.leg}`}>
-      {statusLabel(event.status)}{event.leg ? ` · ${legLabel(event.leg)}` : ''} · <RecordedTime value={event.at} />
+      {eventLabel(event, statusLabel)}{event.leg ? ` · ${legLabel(event.leg)}` : ''} · <RecordedTime value={event.at} />
     </li>)}</ul> : <p>No events recorded.</p>}
     {assignments.length > 0 && <ul aria-label="Assignment changes">{assignments.map((entry) =>
       <li key={`${entry.at}-${entry.leg}-${entry.agent}`}>{entry.mode === 'automatic' ? 'Automatic' : 'Manual'} · {legLabel(entry.leg)}

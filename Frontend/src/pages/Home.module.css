@@ -4,7 +4,7 @@
 .heroCopy { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 1.15rem; }
 .heroCopy h1 { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: clamp(2.4rem, 5.15vw, 4.7rem); line-height: .99; letter-spacing: -.062em; }
 .heroCopy p { color: var(--muted); font-size: clamp(1rem, 1.5vw, 1.17rem); max-width: 36ch; }
-.marker { display: inline-flex; gap: .5rem; align-items: center; color: #673c00; font-weight: 750; font-size: .77rem; letter-spacing: .045em; text-transform: uppercase; }
+.marker { display: inline-flex; gap: .5rem; align-items: center; color: var(--amber-ink); font-weight: 750; font-size: .77rem; letter-spacing: .045em; text-transform: uppercase; }
 .marker::before { content: ''; width: 1.1rem; height: 3px; background: var(--amber); }
 .heroPhoto { border-radius: 18px; overflow: hidden; box-shadow: 0 15px 32px rgb(15 23 42 / .13); background: #e1d8ca; }
 .heroPhoto img { aspect-ratio: 1.45; width: 100%; height: auto; object-fit: cover; }
@@ -16,7 +16,7 @@
 .workflow h2 { font-size: clamp(1.7rem, 3vw, 2.55rem); margin-top: .45rem; }
 .flowGrid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 1rem; }
 .flowGrid article { display: grid; gap: .65rem; }
-.icon { color: #795000; display: grid; place-items: center; width: 42px; height: 42px; background: #fff2d5; border-radius: 10px; margin-bottom: .2rem; }
+.icon { color: var(--amber-ink); display: grid; place-items: center; width: 42px; height: 42px; background: var(--amber-surface); border-radius: 10px; margin-bottom: .2rem; }
 .flowGrid p { color: var(--muted); font-size: .92rem; }
 .footer { border-top: 1px solid var(--border); background: var(--white); padding-block: 1.3rem; }
 .footer .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
@@ -25,7 +25,7 @@
 .trackForm { display: grid; gap: .45rem; }
 .trackForm label { font-size: .84rem; font-weight: 700; }
 .trackInputs { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; }
-.trackInputs input { color: var(--navy); }
+.trackInputs input { color: var(--ink); }
 @media (max-width: 850px) { .heroGrid { gap: 1.25rem; } }
 @media (max-width: 680px) {
   .heroGrid, .flowGrid, .tracking { grid-template-columns: minmax(0, 1fr); }

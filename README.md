@@ -1,99 +1,95 @@
 # LogisticPro
 
-LogisticPro is a full-stack logistics portfolio project for direct local deliveries and hub-based shipments between configured service areas. It supports quotes, cash-only booking, automated local dispatch, hub custody and tracking through four role-specific workspaces.
+LogisticPro is a full-stack logistics portfolio project. It models direct deliveries and hub-based intercity shipments, from an address-verified quote to custody handovers, proof of delivery or return, and cash reconciliation.
 
-**Demo only.** Use fictional accounts and addresses. LogisticPro provides no real courier service, GPS tracking or cash collection.
+**Portfolio demo.** LogisticPro is not a real courier service. It simulates cash collection, does not process real payments, and shows planned routes without live GPS tracking. Use fictional accounts and shipment data.
 
-![LogisticPro landing page with booking and public tracking](docs/screenshots/phase-4/home-1440.png)
+## What it does
 
-| Customer workspace | Delivery-agent workspace |
+| Role | Responsibilities |
 | --- | --- |
-| ![Customer dashboard with shipment totals and recent bookings](docs/screenshots/phase-4/customer-dashboard-1440.png) | ![Agent dashboard with an assigned pickup](docs/screenshots/phase-4/agent-assignments-1440.png) |
+| Customer | Save a booking draft, review an itemized quote, book a shipment, see notifications and shipment history, and download authorized documents. |
+| Rider | Set availability, work assigned legs, record arrival and handover readiness, verify final handover and record simulated cash when due. |
+| Hub manager | Work assigned hubs, verify incoming parcel details, reserve eligible riders and confirm physical release or receipt. |
+| Administrator | Manage roles, service areas, hubs, lanes and versioned pricing. Review failed deliveries, authorize returns, supervise assignments, and reconcile cash and audit activity. |
 
-See the [Phase 7 admin and hub screenshots](PHASE_7_REPORT.md#screenshots) and the [Phase 4 screenshot gallery](docs/reports/PHASE_4_REPORT.md#representative-screenshots). These captures use isolated sample accounts.
+- **Direct delivery.** A capacity-aware dispatch worker automatically reserves an eligible rider when one is available. Administrators can also assign eligible riders manually. The rider records pickup travel, arrival, collection, delivery travel and arrival. A one-time code verifies final handover.
+- **Hub delivery.** Separate riders can handle pickup, intercity transport and last mile. An incoming rider must request receipt. An outbound rider must acknowledge readiness. A manager can manually assign eligible riders at their hub and must verify the parcel before transferring custody.
+- **Failures and returns.** Operations reviews delivery failures, may authorize a second attempt, and can plan a return. Reverse hub legs use the same receipt and release rules. Existing cash records are preserved.
+- **Pricing and cash.** Volumetric weight is parcel length × width × height in centimetres divided by a configurable divisor. The server takes the greater of actual and volumetric weight, rounds up to the billing increment, and combines weight and distance charges with configured fees in integer paise. Booking freezes the quoted price. Customers choose sender-paid pickup cash or receiver-paid delivery cash. The administrator sees filtered totals across all result pages.
+- **Notifications and documents.** Shipment events write recipient-scoped inbox entries in the same transaction. The browser polls for updates. PDF shipping labels, booking and cash receipts, and delivery and return proofs have role and ownership checks. Label QR codes open public tracking, which returns an allowlist of coarse statuses and timestamps.
+- **Routing.** Geoapify verifies addresses and calculates road geometry. Leaflet displays routes, verified stops and road-snapping connectors. The local demo provider gives deterministic results for seeded PINs.
 
-## Features
+## Architecture
 
-| Workspace | Typical tasks |
-| --- | --- |
-| Customer | Save and resume booking drafts, manage addresses, obtain a quote, confirm a cash booking, review assignment and shipment history, and cancel before pickup. |
-| Delivery agent | Go online or offline, check workload, work assigned stops, record progress and confirm simulated cash collection. |
-| Hub manager | Review assigned hubs, verify parcel references, receive shipments into inventory and record onward handovers. |
-| Administrator | Manage accounts, assignments, hubs, service areas, transport routes, operational settings, cash and audit activity. |
-
-Public tracking exposes the reference, status and recorded shipment dates. Addresses, contact details and payment records stay within authorized views.
-
-## Technology and architecture
-
-| Layer | Technologies |
-| --- | --- |
-| Browser | React 18, React Router, CSS Modules, Vite, Leaflet and Lucide icons |
-| API | Node.js 24 LTS, Express REST, Apollo Server and GraphQL |
-| Maps | Geoapify geocoding, autocomplete and routing, plus a deterministic demonstration provider |
-| Data and identity | MongoDB, Mongoose, bcrypt password hashing and JWT sessions |
-| Verification | Node test runner, Cypress, Selenium/TestNG, JMeter and GitHub Actions |
-| Deployment target | Vercel frontend, Render API and MongoDB Atlas |
-
-See [Phase 7 architecture](docs/architecture.md) for shipment and custody diagrams, the [database reference](docs/database.md) for indexes and data migration, and the [API reference](docs/api.md) for role-scoped endpoints.
-
-In local development, Vite proxies the same `/api` paths to Express. The browser uses relative URLs in both environments.
-
-- **REST** handles sign-in, session management, draft writes, quotes, COD booking, public tracking and agent status changes. A revision check protects draft updates, and booking confirmation persists the quote, payment state and shipment event together.
-- **GraphQL** serves authenticated profile, history, parcel and payment queries over JSON `POST /api/graphql`. Resolvers enforce the same account and shipment ownership rules as REST. The API bounds query complexity and pagination.
-- **Authentication** uses bcrypt and a 30-minute JWT in an HttpOnly cookie. Production uses the secure, host-only `__Host-lp_session` cookie. The API checks the signed claims, server-side session record and account session version. Logout revokes the session. The backend derives customer ownership and trusted agent assignments from the authenticated account.
-
-## Project structure
-
-```text
-Frontend/               React app, Cypress specs and Vercel routing
-Backend/                Express REST, GraphQL, Mongoose and API regression tests
-selenium-tests/         Java WebDriver and TestNG tests
-jmeter/                 Two local REST smoke plans
-.github/workflows/      GitHub Actions lint, build and API regression checks
-docs/                   Deployment and testing guides, reports and screenshots
-render.yaml             Render service Blueprint
+```mermaid
+flowchart LR
+    UI["React · four workspaces"] --> Proxy["Same-origin /api"]
+    Proxy --> API["Express REST + Apollo GraphQL"]
+    API --> Auth["JWT cookie · persisted session · role and ownership"]
+    API --> Maps["Geoapify or local synthetic provider"]
+    Auth --> DB[("MongoDB replica set")]
+    API --> Ops["Booking · dispatch · custody"]
+    Ops --> DB
+    Ops --> Inbox["Audit and notification writes"]
+    Inbox --> DB
 ```
+
+React, Vite and Leaflet power the frontend. Node.js 24, Express, Apollo and Mongoose power the API. REST handles writes, operational actions and public tracking. GraphQL handles authenticated profile, shipment and operations queries. Production uses secure HttpOnly cookies, origin checks, CSRF protection, database-backed rate limits, and GraphQL query budgets. Transactions serialize changes to capacity, custody and the cash ledger.
+
+Read the [architecture](docs/architecture.md), [data model](docs/database.md), [API](docs/api.md) and [deployment guide](docs/deployment.md).
 
 ## Run locally
 
-Use Node.js 24 LTS, npm and MongoDB 7 or newer. Phase 7 uses MongoDB transactions. The [local setup and demonstration guide](docs/phase7-demo.md) sets up a disposable single-node replica set, test identities and email delivery without touching the development database.
+Use Node.js 24 and MongoDB 7 or later. Routed workflows require a replica set. The [isolated demo setup](docs/demo.md#start-the-isolated-services) includes replica-set initialization, test accounts and a local recovery mailbox.
 
 ```sh
 npm --prefix Backend ci
-npm --prefix Frontend ci
+CYPRESS_INSTALL_BINARY=0 npm --prefix Frontend ci
 ```
 
-For the Phase 7 walkthrough use `MAPS_PROVIDER=demo` with the isolated replica set. For existing coursework smoke tests, use `MAPS_PROVIDER=disabled` with isolated Phase 6-compatible fixtures. The [backend environment example](Backend/.env.example) and [frontend environment example](Frontend/.env.example) describe the configuration.
+For a fresh checkout, copy `Backend/.env.example` to `Backend/.env` and `Frontend/.env.example` to `Frontend/.env.local`. Configure the backend MongoDB URI, exact frontend origin, JWT issuer and audience, and a private signing secret. Set `DEV_API_TARGET` to the local API address. Keep environment files private.
 
-## Try the demo
+```sh
+# Separate terminals, using the example ports
+npm --prefix Backend start
+npm --prefix Frontend run dev -- --host localhost --port 5173 --strictPort
+curl --fail http://localhost:5173/api/healthz
+```
 
-The [role and workflow guide](docs/phase7-demo.md) covers a direct delivery with auto-assignment, confirmation while all riders are offline, and a complete Pune-to-Mumbai hub transfer. The synthetic network covers configured PIN codes in Mumbai, Pune, Ahmedabad, Bengaluru and Delhi.
+Choose `MAPS_PROVIDER=demo` and a seeded isolated replica set for synthetic routes, or `geoapify` with the private server key and active real coverage for live provider routing. Restart the backend after changing profiles. The optional `VITE_GEOAPIFY_TILE_KEY` is a separate browser key restricted to the frontend origin. `APP_ORIGIN` is also the base URL for label QR codes and recovery links. See [environment profiles and hosting](docs/deployment.md#configuration-profiles).
 
-## Testing and CI
+## Testing and repository structure
 
-Run frontend checks with `npm --prefix Frontend run lint -- --max-warnings 0` and `npm --prefix Frontend run build`. The [testing guide](docs/testing.md) gives commands for backend regression, Cypress, Selenium and both JMeter plans against disposable local services.
+The latest isolated local verification passed 31 backend tests, 2 frontend unit tests, 23 Cypress tests, 7 Selenium tests and 16 JMeter samples. Frontend ESLint and the production build passed. GitHub Actions runs the frontend and backend checks. See the [testing guide](docs/testing.md) for reproducible commands and coverage.
 
-The [GitHub Actions workflow](.github/workflows/ci.yml) defines frontend lint and build and backend regression against job-scoped standalone and replica-set MongoDB instances. The [Jenkins coursework record](docs/coursework/jenkins.md) describes historical runs.
-
-| Check | Recorded result |
+| Directory | Contents |
 | --- | --- |
-| Phase 6 frontend build and lint | Passed locally on Node.js 24 with zero lint warnings. |
-| Phase 5 backend regression | 16 passed. |
-| Phase 5 Cypress and Selenium | 7 Cypress tests and 6 Selenium tests passed. |
-| Phase 5 JMeter | Both plans passed 7 samples each in local smoke runs. |
-| Phase 5 browser workflows | Customer and agent flows passed. Layout checks covered five widths from 320 to 1440 px. |
-
-See the [Phase 7 implementation and verification report](PHASE_7_REPORT.md), the [Phase 5 verification report](PHASE_5_REPORT.md#verification-results) and [Phase 6 readiness report](PHASE_6_REPORT.md) for scope and evidence. Hosted CI and staging verification are release gates.
+| `Backend/` | API, domain services, persistence and regression tests |
+| `Frontend/` | Browser app, Cypress and Vercel configuration |
+| `selenium-tests/`, `jmeter/` | Browser regression and API smoke tests |
+| `.github/workflows/`, `docs/` | CI, operations documentation and screenshot gallery |
 
 ## Deployment
 
-After approval, provision a dedicated Atlas demo database, apply the [Render Blueprint](render.yaml), then create the Vercel project with `Frontend/` as its root. Set **`LOGISTICPRO_API_ORIGIN`** in Vercel to the actual Render HTTPS origin and set **`APP_ORIGIN`** in Render to the canonical frontend HTTPS origin. The [deployment guide](docs/deployment.md) covers credential rotation, network access, verification and publication.
+The documented setup uses a Vercel frontend, a Render API and a transaction-capable MongoDB Atlas database. The browser calls the API through a same-origin rewrite. Hosted verification still requires a restricted staging environment, configured Geoapify coverage, and checks for sessions, redirects, PDF tracking links and readiness. See the [deployment guide](docs/deployment.md).
 
-## Known limitations
+## Application gallery
 
-- Pricing and cash-on-delivery records are simulated. Shipment progress comes from recorded events.
-- Staff setup uses expiring links delivered to their email. The administrator is provisioned by an operator with write access to the deployment database.
-- The demo starts with password recovery disabled. Some historical imports are read-only, and history queries are bounded.
-- The public release depends on hosted routing, cookie, access-control and retention checks described in the [Phase 6 report](PHASE_6_REPORT.md).
+<img src="docs/screenshots/01-landing.png" width="900" alt="LogisticPro landing page with shipment booking and public tracking entry points">
 
-[Technical audit](docs/reports/AUDIT_REPORT.md) · [Phase 1](docs/reports/PHASE_1_REPORT.md) · [Phase 2](docs/reports/PHASE_2_REPORT.md) · [Phase 3](docs/reports/PHASE_3_REPORT.md) · [Phase 4](docs/reports/PHASE_4_REPORT.md) · [Phase 5](PHASE_5_REPORT.md) · [Phase 6](PHASE_6_REPORT.md)
+| Customer dashboard | Shipment booking |
+| --- | --- |
+| <img src="docs/screenshots/02-customer-dashboard.png" width="440" alt="Customer dashboard showing shipment statistics and recent bookings"> | <img src="docs/screenshots/03-shipment-booking.png" width="440" alt="Shipment booking review with routing, parcel details and itemized pricing"> |
+
+| Shipment tracking | Rider workspace |
+| --- | --- |
+| <img src="docs/screenshots/04-shipment-tracking.png" width="440" alt="Public shipment tracking page with recorded shipment milestones"> | <img src="docs/screenshots/05-rider-workspace.png" width="440" alt="Rider workspace showing assignment status, capacity and shipment actions"> |
+
+| Hub workspace | Administrator dashboard |
+| --- | --- |
+| <img src="docs/screenshots/06-hub-workspace.png" width="440" alt="Hub manager workspace showing inventory and parcel handover queues"> | <img src="docs/screenshots/07-admin-dashboard.png" width="440" alt="Administrator dashboard showing shipments, rider dispatch and recorded cash totals"> |
+
+| Notifications | Mobile workspace |
+| --- | --- |
+| <img src="docs/screenshots/08-notifications.png" width="440" alt="Notification inbox showing shipment updates and unread controls"> | <img src="docs/screenshots/09-mobile.png" width="240" alt="LogisticPro workspace on a phone with its mobile navigation"> |

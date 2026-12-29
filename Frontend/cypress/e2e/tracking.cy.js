@@ -17,7 +17,7 @@ describe('Tracking Flow', () => {
     cy.get('#profile-submit').click()
 
     // Create order and go through wizard (fill minimal required fields)
-    cy.get('#hero-create-order').click()
+    cy.get('#dashboard-create-order').click()
     cy.get('#pickup-contact').type('9000000001')
     cy.get('#pickup-address').type('1 Track Ln')
     cy.get('#pickup-city').type('City')
@@ -37,7 +37,8 @@ describe('Tracking Flow', () => {
 
     cy.get('#submit-payment-btn').should('be.enabled').click()
     cy.contains('a', /^TRK[a-f0-9]{32}$/).invoke('text').then((reference) => {
-      cy.visit('/home')
+      cy.request('POST', '/api/user/logout')
+      cy.visit('/')
       cy.get('input[placeholder="Tracking reference"]').type(reference)
       cy.contains('button', 'Track shipment').click()
       cy.url().should('include', '/tracking')

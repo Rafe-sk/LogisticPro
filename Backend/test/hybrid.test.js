@@ -1,3 +1,4 @@
+import mongoose from 'mongoose'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
@@ -40,8 +41,8 @@ async function request(path, cookie, body, expected = 200) {
         body: body === undefined ? undefined : JSON.stringify(body)
     })
     const data = await response.json()
-    assert.equal(response.status, expected, `${path}: ${JSON.stringify(data)}`)
-    return { data, cookie: response.headers.get('set-cookie')?.split(';')[0] }
+    if (expected !== null) assert.equal(response.status, expected, `${path}: ${JSON.stringify(data.code ? { ...data, code: '[redacted]' } : data)}`)
+    return { data, status: response.status, cookie: response.headers.get('set-cookie')?.split(';')[0] }
 }
 const post = async (path, account, body, expected) => (await request(path, account?.cookie, body, expected)).data
 const get = async (path, account, expected) => (await request(path, account?.cookie, undefined, expected)).data
@@ -49,10 +50,36 @@ const ops = '/ops/admin/'
 const signIn = (email) => request('/user/login', null, { email, password })
 const detail = (orderID) => post('/order/details', customer, { orderID })
 const assign = (orderID, agentId, expected) => post(ops + 'assign', admin, { orderID, agentId }, expected)
-const step = (orderID, status, account = rider, cash = false, expected = 200) =>
-    post('/agent/transition', account, { orderID, status, ...(cash ? { codCollected: true } : {}) }, expected)
-const hand = (hub, reference, action, manager, expected = 200) =>
-    post(`/ops/hub/${hub._id}/handover`, manager, { reference, action }, expected)
+const riderOrder = async (orderID, account = rider) =>
+    (await get('/agent/shipments', account)).find((item) => item.orderID === orderID)
+async function step(orderID, status, account = rider, cash = false, expected = 200, otp) {
+    const key = (await riderOrder(orderID, account))?.transitionKey
+    return post('/agent/transition', account, { orderID, status, key,
+        ...(cash ? { codCollected: true } : {}), ...(otp !== undefined ? { otp } : {}) }, expected)
+}
+async function pickup(orderID, cash = false) {
+    await step(orderID, 'pickup_travelling')
+    await step(orderID, 'pickup_arrived')
+    await step(orderID, 'picked', rider, cash)
+}
+async function deliveryArrival(orderID) {
+    await step(orderID, 'out_for_delivery')
+    await step(orderID, 'delivery_arrived')
+}
+async function receiptRequest(orderID, start) {
+    if (start) await step(orderID, start)
+    await step(orderID, 'hub_arrived')
+    await step(orderID, 'hub_receipt_requested')
+}
+const hubAssign = (hub, orderID, leg, manager, expected = 200) => post(
+    `/ops/hub/${hub._id}/shipments/${orderID}/assign`, manager, { agentId: riderId(), leg }, expected)
+const handoverPath = (hub) => `/ops/hub/${hub._id}/handover`
+const preview = (hub, reference, manager, expected = 200) => get(handoverPath(hub) + '?reference=' + reference, manager, expected)
+async function hand(hub, reference, action, manager, expected = 200) {
+    const key = expected === 200 ? (await preview(hub, reference, manager)).key : undefined
+    return post(handoverPath(hub), manager, { reference, action, key }, expected)
+}
+
 
 async function waitFor(check) {
     for (let attempt = 0; attempt < 50; attempt++) {
@@ -97,7 +124,7 @@ async function invite(role, profile) {
     return signIn(email)
 }
 
-async function draft(target = 'Pune', pickupStop = {}, deliveryStop = {}) {
+async function draft(target = 'Pune', pickupStop = {}, deliveryStop = {}, parcel = {}) {
     const order = await post('/order/createOrder', customer, {}, 201)
     const { orderID } = order
     const pickup = { address: 'Synthetic pickup', contact: '9000000000', city: 'Pune', state: 'Maharashtra', pincode: '411001' }
@@ -105,13 +132,15 @@ async function draft(target = 'Pune', pickupStop = {}, deliveryStop = {}) {
         pincode: target === 'Mumbai' ? '400001' : target === 'Pune' ? '411002' : '999999' }
     await post('/address/createPickupAddress', customer, { orderID, ...pickup, ...pickupStop }, 201)
     await post('/address/createDeliveryAddress', customer, { orderID, ...delivery, ...deliveryStop }, 201)
-    await post('/parcel/createParcel', customer, { orderID, parcelType: 'document', weight: 1 }, 201)
+    await post('/parcel/createParcel', customer, { orderID, parcelType: 'document', weight: 1, length: 20, breadth: 12, height: 2, ...parcel }, 201)
     return orderID
 }
 
-async function confirm(orderID) {
-    const quote = await post('/order/quote', customer, { orderID })
-    const result = await post('/payment/createPayment', customer, { orderID, revision: quote.revision, paymentMethod: 'COD' }, 201)
+const issue = (orderID, account = customer, expected) => post('/order/handover-code', account, { orderID }, expected)
+
+async function confirm(orderID, payer = 'receiver') {
+    const quote = await post('/order/quote', customer, { orderID, payer })
+    const result = await post('/payment/createPayment', customer, { orderID, revision: quote.revision, paymentMethod: 'COD', planReference: quote.planReference, payer }, 201)
     assert.equal(result.order.payment.amountMinor, quote.amountMinor)
     return result.order
 }
@@ -177,17 +206,114 @@ hybridTest('pending direct booking survives restart and completes when a rider g
     await assigned(orderID)
     assert.equal((await orders()).find((order) => order.orderID === orderID)?.assignmentMode, 'automatic')
     await step(orderID, 'delivered', rider, true, 409)
+    await step(orderID, 'picked', rider, false, 409)
+    await step(orderID, 'pickup_arrived', rider, false, 409)
+    await Promise.all([step(orderID, 'pickup_travelling'), step(orderID, 'pickup_travelling')])
+    const enRoute = await detail(orderID)
+    assert.equal(enRoute.stage, 'pickup_travelling')
+    assert.equal(enRoute.logistics.custody, 'sender')
+    assert.equal(enRoute.events.filter((event) => event.status === 'pickup_travelling').length, 1)
+    await step(orderID, 'pickup_arrived')
+    assert.equal((await detail(orderID)).logistics.custody, 'sender')
     await step(orderID, 'picked')
-    await step(orderID, 'intransit')
     await step(orderID, 'out_for_delivery')
+    await issue(orderID, customer, 409)
+    await fail(orderID, 1, 409)
+    await step(orderID, 'delivery_arrived')
     await step(orderID, 'delivered', rider, false, 400)
-    await step(orderID, 'delivered', rider, true)
-    await step(orderID, 'delivered', rider, true)
+    const { code } = await issue(orderID)
+    await step(orderID, 'delivered', rider, true, 200, code)
+    await step(orderID, 'delivered', rider, true, 404, code)
     assert.equal((await detail(orderID)).payment.status, 'collected')
     assert.equal((await get('/agent/availability', rider)).count, 0)
     assert.equal((await get(ops + 'cash', admin)).total, 1)
     const tracking = await post('/order/getByOrderID', null, { orderID: booked.trackingReference })
     assert.ok(!JSON.stringify(tracking).match(/9000000000|actorId|route|address/))
+})
+
+hybridTest('notification inbox is private, persistent, paginated and idempotent', async () => {
+    await get('/notifications', null, 401)
+    const inbox = await get('/notifications?limit=2', customer)
+    assert.equal(inbox.items.length, 2)
+    assert.equal(inbox.more, true)
+    const all = await get('/notifications', customer)
+    const types = all.items.map((item) => item.type)
+    for (const type of ['confirmed', 'assigned', 'pickup_travelling', 'pickup_arrived', 'picked',
+        'out_for_delivery', 'delivery_arrived', 'delivered', 'cash_collected']) {
+        assert.equal(types.filter((value) => value === type).length, 1, type)
+    }
+    assert.equal(inbox.unread, all.items.length)
+    assert.equal((await get('/notifications?limit=2&offset=2', customer)).items.length, 2)
+    const fixture = all.items.find((item) => item.type === 'pickup_travelling')
+    assert.equal(Object.hasOwn(fixture, 'recipient'), false)
+    assert.equal(Object.hasOwn(fixture, 'eventId'), false)
+    await post('/notifications/' + fixture._id + '/read', rider, {}, 404)
+    const first = await post('/notifications/' + fixture._id + '/read', customer, {})
+    const second = await post('/notifications/' + fixture._id + '/read', customer, {})
+    assert.equal(first.unread, inbox.unread - 1)
+    assert.equal(second.unread, first.unread)
+    const signedIn = await signIn(customer.data.user.email)
+    const persisted = await get('/notifications', signedIn)
+    assert.ok(persisted.items.find((item) => item._id === fixture._id).readAt)
+    assert.equal((await post('/notifications/read-all', signedIn, {})).unread, 0)
+    assert.equal((await get('/notifications/unread', signedIn)).unread, 0)
+    assert.ok((await get('/notifications', rider)).items.some(({ type }) => type === 'assigned'))
+})
+
+hybridTest('clearing an inbox is durable, private and bounded by the confirmed snapshot', async () => {
+    await post('/notifications/clear-all', null, {}, 401)
+    await post('/notifications/clear-all', customer, { clearBefore: 'invalid' }, 400)
+    await post('/notifications/clear-all', customer, { clearBefore: new Date(Date.now() + 60_000).toISOString() }, 400)
+    const beforeClear = await get('/notifications?limit=1', customer)
+    const riderBefore = await get('/notifications', rider)
+    const older = beforeClear.items[0]
+    const oldOrder = await detail(older.orderID)
+    const olderAudit = await get(ops + 'audit?q=' + older.orderID, admin)
+    const newDraft = await draft()
+    const later = await confirm(newDraft)
+    await assigned(newDraft)
+    await post('/notifications/clear-all', customer, { clearBefore: beforeClear.clearBefore,
+        recipient: rider.data.user.userid }, 400)
+    const cleared = await Promise.all([
+        post('/notifications/clear-all', customer, { clearBefore: beforeClear.clearBefore }),
+        post('/notifications/clear-all', customer, { clearBefore: beforeClear.clearBefore })
+    ])
+    for (const state of cleared) {
+        assert.equal(state.unread, 2)
+        assert.equal(state.items.length, 2)
+        assert.ok(state.items.every((item) => item.orderID === later.orderID))
+    }
+    await post('/notifications/' + older._id + '/read', customer, {}, 404)
+    const riderAfter = await get('/notifications', rider)
+    assert.ok(riderBefore.items.every((item) => riderAfter.items.some((after) => after._id === item._id)))
+    assert.deepEqual((await detail(older.orderID)).events, oldOrder.events)
+    assert.deepEqual((await get(ops + 'audit?q=' + older.orderID, admin)).items, olderAudit.items)
+    const relogged = await signIn(customer.data.user.email)
+    const current = await get('/notifications', relogged)
+    assert.equal(current.unread, 2)
+    assert.equal((await post('/notifications/clear-all', relogged, { clearBefore: current.clearBefore })).unread, 0)
+    assert.equal((await get('/notifications/unread', relogged)).unread, 0)
+    assert.deepEqual((await get('/notifications', relogged)).items, [])
+    await post('/order/cancelOrder', customer, { orderID: later.orderID })
+})
+
+hybridTest('an existing in-progress shipment retains its recorded steps and code workflow', async () => {
+    const { orderID } = await confirm(await draft(), 'receiver')
+    await assigned(orderID)
+    const connection = await mongoose.createConnection(uri, { directConnection: true }).asPromise()
+    try {
+        // Represent a pre-Phase-10 booking without rewriting any recorded stage.
+        await connection.collection('orders').updateOne({ orderID }, { $unset: { 'logistics.coordinationVersion': '' } })
+    } finally { await connection.close() }
+    await step(orderID, 'picked')
+    await step(orderID, 'intransit')
+    await step(orderID, 'out_for_delivery')
+    await step(orderID, 'delivered', rider, true, 200, (await issue(orderID)).code)
+    const result = await detail(orderID)
+    assert.equal(result.status, 'delivered')
+    assert.equal(result.events.some((event) => event.status === 'pickup_arrived'), false)
+    const notifications = (await get('/notifications', customer)).items.filter((item) => item.orderID === orderID)
+    assert.ok(notifications.every(({ type }) => ['confirmed', 'assigned'].includes(type)))
 })
 
 hybridTest('simultaneous confirmations and manual dispatch share rider capacity', async () => {
@@ -201,10 +327,10 @@ hybridTest('simultaneous confirmations and manual dispatch share rider capacity'
     customer = first
     const q1 = await post('/order/quote', first, { orderID: firstID })
     await Promise.all([
-        post('/payment/createPayment', first, { orderID: firstID, revision: q1.revision, paymentMethod: 'COD' }, 201),
-        post('/payment/createPayment', second, { orderID: secondID, revision: q2.revision, paymentMethod: 'COD' }, 201)
+        post('/payment/createPayment', first, { orderID: firstID, revision: q1.revision, planReference: q1.planReference, paymentMethod: 'COD' }, 201),
+        post('/payment/createPayment', second, { orderID: secondID, revision: q2.revision, planReference: q2.planReference, paymentMethod: 'COD' }, 201)
     ])
-    const retry = await post('/payment/createPayment', first, { orderID: firstID, revision: q1.revision, paymentMethod: 'COD' })
+    const retry = await post('/payment/createPayment', first, { orderID: firstID, revision: q1.revision, planReference: q1.planReference, paymentMethod: 'COD' })
     assert.equal(retry.order.orderID, firstID)
     const results = await Promise.allSettled([assign(secondID, riderId()), assign(secondID, riderId())])
     const active = await waitFor(async () => (await orders()).find((row) => row.active))
@@ -228,24 +354,65 @@ hybridTest('hub handovers enforce assignment, custody, lane and manager scope', 
     assert.equal(booked.logistics.legs.length, 3)
     assert.equal((await detail(orderID)).logistics.assignmentState, 'pending')
     await hand(pune, trackingReference, 'receive', originManager, 409)
-    await Promise.all([assign(orderID, riderId()), assign(orderID, riderId())])
+    await hubAssign(pune, orderID, 'pickup', destinationManager, 404)
+    await hubAssign(mumbai, orderID, 'pickup', destinationManager, 404)
+    await hubAssign(pune, orderID, 'pickup', customer, 403)
+    await hubAssign(pune, orderID, 'intercity', originManager, 409)
+    const options = await get(`/ops/hub/${pune._id}/shipments/${orderID}/riders?leg=pickup`, originManager)
+    assert.deepEqual(options.map(({ id }) => id), [riderId()])
+    await post('/agent/availability', rider, { online: false })
+    assert.match((await hubAssign(pune, orderID, 'pickup', originManager, 409)).message, /offline/)
+    await post('/agent/availability', rider, { online: true })
+    await Promise.all([hubAssign(pune, orderID, 'pickup', originManager), hubAssign(pune, orderID, 'pickup', originManager)])
+    const competing = await confirm(await draft('Mumbai'))
+    assert.match((await hubAssign(pune, competing.orderID, 'pickup', originManager, 409)).message, /capacity/)
+    await post('/order/cancelOrder', customer, { orderID: competing.orderID })
+    const publicOrder = await post('/order/getByOrderID', null, { orderID: trackingReference })
+    assert.deepEqual(Object.keys(publicOrder).sort(), ['assignmentState', 'createdAt', 'events', 'orderID', 'shipmentType', 'status'])
+    assert.ok(publicOrder.events.every((event) => Object.keys(event).every((key) => ['status', 'at', 'leg'].includes(key))))
     const assignedOrder = (await get(ops + 'shipments?q=' + orderID, admin)).items[0]
     assert.equal(assignedOrder.assignments.length, 1)
-    await step(orderID, 'picked')
+    await pickup(orderID)
     await hand(pune, trackingReference, 'receive', destinationManager, 404)
-    await hand(pune, trackingReference, 'receive', originManager)
     await hand(pune, trackingReference, 'receive', originManager, 409)
+    await step(orderID, 'hub_receipt_requested', rider, false, 409)
+    await step(orderID, 'origin_travelling')
+    await step(orderID, 'hub_arrived')
+    await preview(pune, trackingReference, originManager, 404)
+    const pickupKey = (await riderOrder(orderID)).transitionKey
+    await Promise.all([step(orderID, 'hub_receipt_requested'), step(orderID, 'hub_receipt_requested')])
+    assert.equal((await detail(orderID)).logistics.custody, 'agent')
+    const receipt = await preview(pune, trackingReference, originManager)
+    assert.equal(receipt.parcel.type, 'document')
+    assert.equal((await get(`/ops/hub/${pune._id}/shipments?tab=receive&q=${trackingReference}`, originManager)).total, 1)
+    const duplicate = { reference: trackingReference, action: 'receive', key: receipt.key }
+    const responses = await Promise.all([request(handoverPath(pune), originManager.cookie, duplicate, null),
+        request(handoverPath(pune), originManager.cookie, duplicate, null)])
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409])
+    const pendingInbox = (await get('/notifications', originManager)).items.filter((item) =>
+        item.orderID === orderID && item.type === 'hub_receipt_requested')
+    assert.equal(pendingInbox.length, 1)
+    assert.equal(pendingInbox[0].hub, pune._id)
+    assert.ok(!(await get('/notifications', destinationManager)).items.some((item) => item.orderID === orderID))
+    assert.equal((await detail(orderID)).logistics.custody, 'hub')
     await hand(pune, trackingReference, 'dispatch', originManager, 409)
     await post(ops + 'hubs/' + pune._id, admin, { active: false }, 409)
-    await assign(orderID, riderId())
+    await hubAssign(pune, orderID, 'intercity', originManager)
+    await hand(pune, trackingReference, 'dispatch', originManager, 409)
+    await post('/agent/transition', rider, { orderID, status: 'hub_dispatch_ready', key: pickupKey }, 409)
+    await step(orderID, 'hub_dispatch_ready')
+    assert.equal((await detail(orderID)).logistics.custody, 'hub')
     await hand(pune, trackingReference, 'dispatch', originManager)
+    await hubAssign(pune, orderID, 'intercity', originManager, 404)
     await step(orderID, 'intercity')
+    await receiptRequest(orderID)
     await hand(mumbai, trackingReference, 'receive', destinationManager)
-    await assign(orderID, riderId())
+    await hubAssign(mumbai, orderID, 'last_mile', destinationManager)
     await step(orderID, 'out_for_delivery', rider, false, 409)
+    await step(orderID, 'hub_dispatch_ready')
     await hand(mumbai, trackingReference, 'dispatch', destinationManager)
-    await step(orderID, 'out_for_delivery')
-    await step(orderID, 'delivered', rider, true)
+    await deliveryArrival(orderID)
+    await step(orderID, 'delivered', rider, true, 200, (await issue(orderID)).code)
     const state = await detail(orderID)
     assert.equal(state.status, 'delivered')
     assert.equal(state.logistics.custody, 'recipient')
@@ -253,6 +420,11 @@ hybridTest('hub handovers enforce assignment, custody, lane and manager scope', 
     assert.equal((await get(ops + `shipments?hub=${mumbai._id}&custody=recipient&q=${orderID}`, admin)).total, 1)
     const hubResult = await get(`/ops/hub/${mumbai._id}/shipments?tab=history&q=${trackingReference}`, destinationManager)
     assert.equal(hubResult.items[0].status, 'delivered')
+    const logs = (await get(ops + 'audit?q=' + orderID, admin)).items.filter(({ action }) => action === 'assignment.created')
+    assert.equal(logs.length, 3)
+    assert.ok(logs.every(({ role, metadata }) => role === 'hub manager' && metadata.assignment && metadata.reference === trackingReference))
+    assert.ok(logs.some(({ actor, metadata }) => actor === originManager.data.user.userid && metadata.hub === pune._id && metadata.leg === 'pickup'))
+    await get(`/ops/hub/${pune._id}/labels/${orderID}`, destinationManager, 404)
     assert.equal((await get(ops + 'audit?q=' + orderID, admin)).items.filter(({ action }) => action === 'hub.receive').length, 2)
 })
 
@@ -293,6 +465,206 @@ hybridTest('service-area-only edits persist, wake pending dispatch and preserve 
         action === 'account.configuration_changed')
     assert.deepEqual(audit[0].metadata.areas, areas)
     assert.deepEqual(audit[1].metadata.areas, added)
+})
+
+hybridTest('pricing, documents and sender cash remain bound to the confirmed snapshot', async () => {
+    const orderID = await draft('Pune', {}, {}, { length: 43, breadth: 20, height: 10, weight: 1.1 })
+    const price = await post('/order/quote', customer, { orderID, payer: 'sender' })
+    assert.equal(price.volumetricKg, 1.72)
+    assert.equal(price.chargeableKg, 1.72)
+    assert.equal(price.billableKg, 2)
+    const rules = await get(ops + 'pricing', admin)
+    await post(ops + 'pricing', admin, { version: rules.version, direct: { cashMinor: -1 } }, 400)
+    await post(ops + 'pricing', admin, { version: rules.version, direct: { cashMinor: 2520 } })
+    await post('/payment/createPayment', customer, { orderID, payer: 'sender', planReference: price.planReference,
+        revision: price.revision, paymentMethod: 'COD' }, 409)
+    await post('/payment/createPayment', customer, { orderID, amountMinor: 1, revision: price.revision, paymentMethod: 'COD' }, 400)
+    await post('/parcel/createParcel', customer, { orderID, weight: 1, parcelType: 'document' }, 400)
+    await post('/parcel/createParcel', customer, { orderID, weight: 1, parcelType: 'document', length: 0, breadth: 1, height: 1 }, 400)
+    const booking = await confirm(orderID, 'sender')
+    assert.equal(booking.price.amountMinor, price.amountMinor + 20)
+    await assigned(orderID)
+    await step(orderID, 'pickup_travelling')
+    await step(orderID, 'pickup_arrived')
+    await step(orderID, 'picked', rider, false, 400)
+    await step(orderID, 'picked', rider, true)
+    await step(orderID, 'picked', rider, true)
+    assert.equal((await detail(orderID)).payment.collectedAmountMinor, booking.price.amountMinor)
+    const ledger = await get(ops + 'cash?limit=1', admin)
+    assert.ok(ledger.summary.count > ledger.items.length)
+    assert.equal(ledger.summary.totalMinor, ledger.summary.senderMinor + ledger.summary.receiverMinor)
+    const senderLedger = await get(ops + 'cash?limit=1&payer=sender&collectionPoint=pickup', admin)
+    assert.deepEqual(senderLedger.summary, { count: 1, totalMinor: booking.price.amountMinor,
+        senderMinor: booking.price.amountMinor, receiverMinor: 0 })
+    assert.equal(senderLedger.items[0].collectedMinor, booking.price.amountMinor)
+    assert.equal(senderLedger.items[0].collector, 'delivery agent')
+    const download = async (type, account, expected = 200) => {
+        const response = await fetch(origin + '/order/documents/' + orderID + '/' + type, { headers: { Cookie: account.cookie } })
+        assert.equal(response.status, expected)
+        if (expected === 200) {
+            assert.match(response.headers.get('Content-Type'), /application\/pdf/)
+            const contents = Buffer.from(await response.arrayBuffer())
+            assert.equal(contents.subarray(0, 4).toString(), '%PDF')
+        }
+    }
+    await download('label', customer)
+    await download('booking', customer)
+    await download('cash', customer)
+    await download('delivery', customer, 404)
+    await download('label', rider, 404)
+    const other = await request('/user/register', null, { email: `unrelated-${suite}@example.test`, password }, 201)
+    await download('booking', other, 404)
+    await stopAndDeliver(orderID, false)
+    await download('delivery', customer)
+})
+
+async function stopAndDeliver(orderID, collect) {
+    await deliveryArrival(orderID)
+    await issue(orderID, admin, 403)
+    const { code } = await issue(orderID)
+    await issue(orderID, customer, 429)
+    const wrong = code === '123456' ? '654321' : '123456'
+    await step(orderID, 'delivered', rider, collect, 400, wrong)
+    await step(orderID, 'delivered', rider, collect, 200, code)
+    assert.equal((await detail(orderID)).status, 'delivered')
+}
+
+const review = (orderID, action, expected = 200) => post(ops + 'review-delivery', admin, { orderID, action }, expected)
+const fail = (orderID, attempt, expected = 200) => post('/agent/delivery-failure', rider,
+    { orderID, attempt, atStop: true, reason: 'recipient_unavailable', notes: 'Synthetic fixture note' }, expected)
+
+hybridTest('failed delivery retains capacity, supports one authorized retry and returns with separate proof', async () => {
+    // The real per-IP budget persists in MongoDB. Put the two lifecycle groups in separate rate windows.
+    await delay(60_000 - Date.now() % 60_000)
+    const { orderID, trackingReference } = await confirm(await draft())
+    await assigned(orderID)
+    await pickup(orderID)
+    await deliveryArrival(orderID)
+    const original = await issue(orderID)
+    await fail(orderID, 1)
+    await fail(orderID, 1, 409)
+    await step(orderID, 'out_for_delivery', rider, false, 409)
+    assert.equal((await get('/agent/availability', rider)).count, 1)
+    await post(ops + 'review-delivery', rider, { orderID, action: 'reattempt' }, 403)
+    await review(orderID, 'reattempt')
+    await deliveryArrival(orderID)
+    await step(orderID, 'delivered', rider, true, 409, original.code)
+    await fail(orderID, 2)
+    await review(orderID, 'reattempt', 409)
+    await review(orderID, 'return')
+    const newRider = await invite('delivery agent', { areas, vehicle: 'van' })
+    await post('/agent/availability', newRider, { online: true })
+    const requested = await post(ops + 'return-transfer', admin, { orderID, agentId: newRider.data.user.userid })
+    const id = requested.fulfillment.transfer.id
+    await post('/agent/return-transfer', newRider, { orderID, id, action: 'receive' }, 409)
+    await step(orderID, 'returning_to_sender', rider, false, 409)
+    await post('/agent/return-transfer', rider, { orderID, id, action: 'release' })
+    assert.equal((await get('/agent/availability', rider)).count, 1)
+    await post('/agent/return-transfer', newRider, { orderID, id, action: 'receive' })
+    assert.equal((await get('/agent/availability', rider)).count, 0)
+    assert.equal((await get('/agent/availability', newRider)).count, 1)
+    await step(orderID, 'returning_to_sender', newRider)
+    await issue(orderID, customer, 409)
+    await step(orderID, 'sender_arrived', newRider)
+    const sender = await issue(orderID)
+    assert.equal(sender.purpose, 'return')
+    await step(orderID, 'returned', newRider, false, 200, sender.code)
+    await post('/agent/availability', newRider, { online: false })
+    const order = await detail(orderID)
+    assert.equal(order.status, 'returned')
+    assert.equal(order.logistics.custody, 'sender')
+    assert.equal(order.payment.status, 'pending')
+    assert.ok(order.documents.includes('return') && !order.documents.includes('delivery') && !order.documents.includes('cash'))
+    assert.equal((await get('/agent/availability', rider)).count, 0)
+    const tracking = await post('/order/getByOrderID', null, { orderID: trackingReference })
+    assert.ok(!JSON.stringify(tracking).includes('Synthetic fixture note'))
+})
+
+hybridTest('expired and replaced codes and bounded guesses gate an approved second attempt', async () => {
+    const { orderID } = await confirm(await draft())
+    await assigned(orderID)
+    await pickup(orderID)
+    await deliveryArrival(orderID)
+    await fail(orderID, 1)
+    await review(orderID, 'reattempt')
+    await deliveryArrival(orderID)
+    const guest = await request('/user/register', null, { email: `guest-${suite}@example.test`, password }, 201)
+    await issue(orderID, guest, 404)
+    const original = await issue(orderID)
+    const connection = await mongoose.createConnection(uri, { directConnection: true }).asPromise()
+    try {
+        const age = (expired = false) => connection.collection('orders').updateOne({ orderID }, { $set: {
+            'handoverCode.issuedAt': Date.now() - 60_000,
+            ...(expired ? { 'handoverCode.expiresAt': Date.now() - 1 } : {})
+        } })
+        await age(true)
+        await step(orderID, 'delivered', rider, true, 409, original.code)
+        let replacement = await issue(orderID)
+        if (replacement.code === original.code) {
+            await age()
+            replacement = await issue(orderID)
+            assert.ok(replacement.code !== original.code)
+        }
+        await step(orderID, 'delivered', rider, true, 400, original.code)
+        const wrong = replacement.code === '123123' ? '432432' : '123123'
+        for (let count = 0; count < 4; count++) await step(orderID, 'delivered', rider, true, 400, wrong)
+        await step(orderID, 'delivered', rider, true, 429, replacement.code)
+        await age()
+        await step(orderID, 'delivered', rider, true, 200, (await issue(orderID)).code)
+        const result = await detail(orderID)
+        assert.equal(result.status, 'delivered')
+        assert.equal(result.fulfillment.attempt, 2)
+        assert.equal(result.fulfillment.failures.length, 1)
+        assert.ok(result.fulfillment.deliveryProofAt)
+        assert.equal(Object.hasOwn(result, 'handoverCode'), false)
+    } finally { await connection.close() }
+})
+
+hybridTest('hub return blocks without a reverse lane and completes through both hubs with sender cash intact', async () => {
+    const reverse = (await get(ops + 'lanes?q=' + mumbai._id, admin)).items.find((item) => item.origin === mumbai._id && item.destination === pune._id)
+    await post(ops + 'lanes/' + reverse._id, admin, { active: false })
+    const { orderID, trackingReference } = await confirm(await draft('Mumbai'), 'sender')
+    await assign(orderID, riderId())
+    await pickup(orderID, true)
+    await receiptRequest(orderID, 'origin_travelling')
+    await hand(pune, trackingReference, 'receive', originManager)
+    await assign(orderID, riderId())
+    await step(orderID, 'hub_dispatch_ready')
+    await hand(pune, trackingReference, 'dispatch', originManager)
+    await step(orderID, 'intercity')
+    await receiptRequest(orderID)
+    await hand(mumbai, trackingReference, 'receive', destinationManager)
+    await assign(orderID, riderId())
+    await step(orderID, 'hub_dispatch_ready')
+    await hand(mumbai, trackingReference, 'dispatch', destinationManager)
+    await deliveryArrival(orderID)
+    await fail(orderID, 1)
+    const blocked = await review(orderID, 'return')
+    assert.match(blocked.fulfillment.returnException, /reverse lane/)
+    assert.equal(blocked.custody, 'agent')
+    await post(ops + 'lanes/' + reverse._id, admin, { active: true })
+    await review(orderID, 'return')
+    await hand(mumbai, trackingReference, 'receive', destinationManager, 409)
+    await receiptRequest(orderID, 'return_hub_travelling')
+    await hand(mumbai, trackingReference, 'receive', destinationManager)
+    const reverseInventory = '/shipments?tab=return_inventory'
+    assert.equal((await get('/ops/hub/' + mumbai._id + reverseInventory, destinationManager)).total, 1)
+    assert.equal((await get('/ops/hub/' + pune._id + reverseInventory, originManager)).total, 0)
+    await hubAssign(pune, orderID, 'return_intercity', originManager, 404)
+    await hubAssign(mumbai, orderID, 'return_intercity', destinationManager)
+    await step(orderID, 'hub_dispatch_ready')
+    await hand(mumbai, trackingReference, 'dispatch', destinationManager)
+    await hand(pune, trackingReference, 'receive', originManager, 409)
+    await step(orderID, 'return_in_transit')
+    await receiptRequest(orderID)
+    await hand(pune, trackingReference, 'receive', originManager)
+    await hubAssign(pune, orderID, 'return_last_mile', originManager)
+    await step(orderID, 'hub_dispatch_ready')
+    await hand(pune, trackingReference, 'dispatch', originManager)
+    await step(orderID, 'returning_to_sender')
+    await step(orderID, 'sender_arrived')
+    await step(orderID, 'returned', rider, false, 200, (await issue(orderID)).code)
+    assert.equal((await detail(orderID)).payment.status, 'collected')
 })
 
 hybridTest('suspending staff invalidates existing sessions and prevents login and dispatch', async () => {

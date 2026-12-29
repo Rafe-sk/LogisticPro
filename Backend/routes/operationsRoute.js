@@ -1,7 +1,9 @@
+import { editPricing, readPricing } from '../services/pricing.js'
+import { sendShipmentDocument, shipmentDocument } from '../services/documents.js'
 import express from 'express'
 import { requireAuth } from '../middleware/auth.js'
 import { Audit, Settings } from '../models/operationsModel.js'
-import { assignLeg, handover, wakeDispatch } from '../services/dispatch.js'
+import { assignLeg, handover, previewHubHandover, hubRiderOptions, requestReturnTransfer, reviewDelivery, wakeDispatch } from '../services/dispatch.js'
 import {
     assignedHubs, createStaff, editAccount, editNetwork, editSettings, listAccounts,
     listHubShipments, listNetwork, listShipments, metrics, opsShipmentView, paged, reinviteStaff, search
@@ -25,13 +27,25 @@ operationsRouter.get('/maps/autocomplete', rateLimit('map-autocomplete', 18, 1, 
 const admin = express.Router()
 admin.use((req, res, next) => { role(req.principal, 'admin'); requireHybrid(); next() })
 admin.get('/dashboard', async (req, res) => res.json(await metrics()))
-admin.get('/shipments', async (req, res) => res.json(await listShipments(query(req, ['type', 'status', 'assignmentState', 'hub', 'custody']))))
-admin.get('/cash', async (req, res) => res.json(await listShipments(query(req, ['type']), true)))
+admin.get('/shipments', async (req, res) => res.json(await listShipments(query(req, ['type', 'status', 'assignmentState', 'hub', 'custody', 'work']))))
+admin.get('/cash', async (req, res) => res.json(await listShipments(query(req, ['type', 'payer', 'collectionPoint']), true)))
 admin.post('/assign', async (req, res) => {
     const { orderID, agentId } = fields(req.body, ['orderID', 'agentId'])
     const result = await assignLeg(req.principal, orderReference(orderID), agentId === null ? null : objectId(agentId))
     if (!agentId) wakeDispatch()
     res.json(opsShipmentView(result))
+})
+admin.get('/pricing', async (req, res) => res.json(await readPricing()))
+admin.post('/pricing', async (req, res) => res.json(await editPricing(req.principal, req.body)))
+admin.post('/review-delivery', async (req, res) => {
+    const { orderID, action } = fields(req.body, ['orderID', 'action'])
+    const order = await reviewDelivery(req.principal, orderReference(orderID), oneOf(action, ['reattempt', 'return'], 'review action'))
+    res.json(opsShipmentView(order))
+})
+admin.post('/return-transfer', async (req, res) => {
+    const { orderID, agentId } = fields(req.body, ['orderID', 'agentId'])
+    const order = await requestReturnTransfer(req.principal, orderReference(orderID), agentId === null ? null : objectId(agentId))
+    res.json(opsShipmentView(order))
 })
 admin.get('/accounts', async (req, res) => res.json(await listAccounts(query(req, ['role', 'access']))))
 admin.post('/accounts', async (req, res) => res.status(201).json(await createStaff(req.principal, req.body)))
@@ -54,12 +68,32 @@ hubs.use((req, res, next) => { role(req.principal, 'hub manager'); requireHybrid
 hubs.get('/', async (req, res) => res.json(await assignedHubs(req.principal)))
 hubs.get('/:hub/shipments', async (req, res) =>
     res.json(await listHubShipments(req.principal, objectId(req.params.hub), query(req, ['tab']))))
+hubs.get('/:hub/handover', async (req, res) => {
+    const { reference } = fields(req.query, ['reference'])
+    res.json(await previewHubHandover(req.principal, objectId(req.params.hub), orderReference(reference)))
+})
 hubs.post('/:hub/handover', async (req, res) => {
-    const { reference, action } = fields(req.body, ['reference', 'action'])
+    const { reference, action, key } = fields(req.body, ['reference', 'action', 'key'])
     const order = await handover(req.principal, objectId(req.params.hub), orderReference(reference),
-        oneOf(action, ['receive', 'dispatch'], 'handover action'))
+        oneOf(action, ['receive', 'dispatch'], 'handover action'), key === undefined ? undefined : text(key, 'handover key'))
     res.json({ reference: order.trackingReference, status: order.status })
 })
 
+hubs.get('/:hub/shipments/:orderID/riders', async (req, res) => {
+    const { leg } = fields(req.query, ['leg'])
+    res.json(await hubRiderOptions(req.principal, orderReference(req.params.orderID),
+        objectId(req.params.hub), text(leg, 'transport leg')))
+})
+hubs.post('/:hub/shipments/:orderID/assign', async (req, res) => {
+    const { agentId, leg } = fields(req.body, ['agentId', 'leg'])
+    const order = await assignLeg(req.principal, orderReference(req.params.orderID), agentId === null ? null : objectId(agentId),
+        objectId(req.params.hub), text(leg, 'transport leg'))
+    if (agentId === null) wakeDispatch()
+    res.json({ reference: order.trackingReference, assignmentState: order.logistics.assignmentState })
+})
+hubs.get('/:hub/labels/:orderID', async (req, res) => {
+    const order = await shipmentDocument(req.principal, orderReference(req.params.orderID), 'label', objectId(req.params.hub))
+    await sendShipmentDocument(res, order, 'label')
+})
 operationsRouter.use('/admin', admin)
 operationsRouter.use('/hub', hubs)

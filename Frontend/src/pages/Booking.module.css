@@ -1,7 +1,7 @@
 .wizard { max-width: 1050px; display: grid; gap: 1.3rem; min-width: 0; }
 .steps { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin: 0; padding: 0; list-style: none; background: var(--white); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .steps li { display: flex; align-items: center; gap: .48rem; padding: .65rem .8rem; min-width: 0; font-size: .85rem; color: var(--muted); border-bottom: 3px solid transparent; }
-.steps li[aria-current] { color: var(--navy); background: #fff8e8; border-color: var(--amber); font-weight: 700; }
+.steps li[aria-current] { color: var(--ink); background: var(--amber-surface); border-color: var(--amber); font-weight: 700; }
 .steps a { display: flex; align-items: center; gap: .48rem; width: 100%; min-height: 44px; }
 .marker { width: 25px; height: 25px; display: grid; place-items: center; border: 1px solid var(--control); border-radius: 50%; flex-shrink: 0; font-size: .74rem; }
 li[aria-current] .marker { background: var(--amber); border-color: var(--amber); }
@@ -10,11 +10,11 @@ li[aria-current] .marker { background: var(--amber); border-color: var(--amber);
 .bill > div { display: flex; justify-content: space-between; gap: .7rem; }
 .total { border-top: 1px solid var(--border); padding-top: .7rem; font-weight: 750; }
 .total dd { font-size: 1.25rem; }
-.saved { padding: .85rem; background: #f1f5f9; border-radius: 10px; }
+.saved { padding: .85rem; background: var(--raised); border-radius: 10px; }
 .footer { border-top: 1px solid var(--border); padding-top: 1rem; display: flex; justify-content: space-between; gap: .65rem; flex-wrap: wrap; }
 .receipt { max-width: 640px; }
 .receiptIcon { color: var(--success); background: var(--success-surface); width: 52px; height: 52px; display: grid; place-items: center; border-radius: 13px; }
-@media (max-width: 840px) { .columns { grid-template-columns: 1fr; } }
+@media (max-width: 840px) { .columns { grid-template-columns: 1fr; } .summary { display: none; } }
 @media (max-width: 520px) {
   .steps li, .steps a { flex-direction: column; text-align: center; justify-content: center; padding-inline: .14rem; gap: .25rem; align-items: center; }
   .steps li { font-size: .7rem; }

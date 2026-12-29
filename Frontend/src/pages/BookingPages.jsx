@@ -1,3 +1,5 @@
+import { addressText, parcelLabel } from '../display.js'
+import { Documents, ParcelWeights, PriceLines } from '../components/ShipmentOperations.jsx'
 import { useCallback, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Package, ShieldCheck } from 'lucide-react'
@@ -6,7 +8,7 @@ import { useResource } from '../useResource.js'
 import { useAddressStage } from '../useAddressStage.js'
 import PlannedRoute from '../components/PlannedRoute.jsx'
 import AddressSearch from '../components/AddressSearch.jsx'
-import { assignmentLabel, pendingMessage, roadEstimate, shipmentType } from '../logistics.js'
+import { assignmentLabel, pendingMessage, roadEstimate, shipmentType, payerText } from '../logistics.js'
 import AddressFields from '../components/AddressFields.jsx'
 import StepProgress from '../components/StepProgress.jsx'
 import SavedAddressPicker from '../components/SavedAddressPicker.jsx'
@@ -21,13 +23,13 @@ function Wizard({ step, order, title, intro, children }) {
     <StepProgress step={step} orderID={order.orderID} />
     <div className={s.columns}>
       {children}
-      <aside className={`${ui.card} ${ui.stack}`}>
+      <aside className={`${ui.card} ${ui.stack} ${s.summary}`}>
         <div className={ui.tight}><Package size={22} aria-hidden /><h2>Shipment summary</h2></div>
         <dl className={ui.rows}>
           <div><dt>Order ID</dt><dd><ShipmentReference value={order.orderID} /></dd></div>
           <div><dt>Pickup</dt><dd>{order.pickup ? `${order.pickup.city} ${order.pickup.pincode}` : 'Not added'}</dd></div>
           <div><dt>Delivery</dt><dd>{order.delivery ? `${order.delivery.city} ${order.delivery.pincode}` : 'Not added'}</dd></div>
-          <div><dt>Parcel</dt><dd>{order.parcel ? `${order.parcel.parcelType} · ${order.parcel.weight} kg` : 'Not added'}</dd></div>
+          <div><dt>Parcel</dt><dd>{order.parcel ? `${parcelLabel(order.parcel.parcelType)} · ${order.parcel.weight} kg` : 'Not added'}</dd></div>
         </dl>
         <p className={ui.muted}>Each step is saved when you continue. Resume this draft from Shipments.</p>
       </aside>
@@ -89,8 +91,8 @@ export function Parcel({ order }) {
       <h2>Package and measurements</h2>
       <div className={ui.fieldGrid}>
         <Field label="Parcel type" name="parcelType" options={parcelTypes} value={type} onChange={(event) => setType(event.target.value)} />
-        <Field label="Weight (kg)" name="weight" id="parcel-weight" type="number" min=".01" max={document ? 2 : 30} step=".001" defaultValue={order.parcel?.weight} required />
-        {!document && [['length', 'Length'], ['breadth', 'Width'], ['height', 'Height']].map(([key, label]) =>
+        <Field label="Weight (kg)" name="weight" id="parcel-weight" type="number" min=".01" max={document && !order.mapsAvailable ? 2 : 30} step=".001" defaultValue={order.parcel?.weight} required />
+        {(!document || order.mapsAvailable) && [['length', 'Length'], ['breadth', 'Width'], ['height', 'Height']].map(([key, label]) =>
           <Field key={key} label={`${label} (cm)`} name={key} id={`parcel-${key}`} type="number" min="1" max="200" step=".1" defaultValue={order.parcel?.[key]} required />)}
         <Field label="Parcel description (optional)" name="description" id="parcel-description" defaultValue={order.parcel?.description} maxLength={500} multiline full />
       </div>
@@ -112,14 +114,14 @@ function ReviewDetails({ order }) {
           <ButtonLink variant="secondary" to={bookingPath(step, order.orderID)}>Edit {step}</ButtonLink>
         </div>
         <p>{address.senderName || address.recipientName}{(address.senderName || address.recipientName) && ' · '}{address.contact}</p>
-        <p>{address.address}, {address.city}, {address.state} {address.pincode}</p>
+        <p>{addressText(address)}</p>
         {address.landmark && <p>Landmark: {address.landmark}</p>}
         {address.deliveryInstructions && <p>{address.deliveryInstructions}</p>}
       </div>
     })}
     {order.parcel && <div className={ui.tight}>
       <div className={ui.head}><h3>Parcel</h3><ButtonLink variant="secondary" to={bookingPath('parcel', order.orderID)}>Edit parcel</ButtonLink></div>
-      <p>{order.parcel.parcelType} · {order.parcel.weight} kg{order.parcel.fragile && ' · Fragile'}</p>
+      <p>{parcelLabel(order.parcel.parcelType)} · {order.parcel.weight} kg{order.parcel.fragile && ' · Fragile'}</p>
       {order.parcel.length && <p>{order.parcel.length} × {order.parcel.breadth} × {order.parcel.height} cm</p>}
       {order.parcel.description && <p>{order.parcel.description}</p>}
     </div>}
@@ -134,10 +136,11 @@ function BookingConfirmation({ confirmed }) {
   const logistics = resource.data?.logistics || confirmed.logistics
   return <section className={`${ui.card} ${ui.stack} ${s.receipt}`} aria-labelledby="booking-confirmed">
     <span className={s.receiptIcon}><CheckCircle2 size={30} aria-hidden /></span><h1 id="booking-confirmed">Shipment booked</h1>
-    <p>{formatINR(confirmed.payment.amountMinor)} is due on delivery. Keep your tracking reference for shipment updates.</p>
+    <p>{formatINR(confirmed.payment.amountMinor)} · {payerText(confirmed.payment.payer)}</p>
     {logistics && <div className={ui.tight}><strong>{shipmentType(logistics.type)}</strong>
       <p>{assignmentLabel(logistics.assignmentState, logistics.activeLeg)}</p></div>}
     {logistics?.type === 'direct' && logistics.assignmentState === 'pending' && <Notice>{pendingMessage}</Notice>}
+    <Documents orderID={confirmed.orderID} documents={confirmed.documents} />
     <CopyReference value={confirmed.trackingReference} to={trackingPath(confirmed.trackingReference)} />
     <div className={ui.actions}><ButtonLink to={orderDetailsPath(confirmed.orderID)}>View order details</ButtonLink><ButtonLink variant="secondary" to="/orders">My shipments</ButtonLink></div>
   </section>
@@ -145,12 +148,13 @@ function BookingConfirmation({ confirmed }) {
 
 export function Payment({ order }) {
   const { orderID, revision } = order
+  const [payer, setPayer] = useState('receiver')
   const load = useCallback(async (signal) => {
-    const quote = await bookingRequest('/order/quote', { orderID }, signal)
+    const quote = await bookingRequest('/order/quote', { orderID, ...(order.mapsAvailable ? { payer } : {}) }, signal)
     if (quote.revision !== revision) throw new Error('This draft changed. Reload the page to review the updated shipment.')
     return quote
-  }, [orderID, revision])
-  const quote = useResource(load, `${orderID}:${revision}`)
+  }, [orderID, revision, order.mapsAvailable, payer])
+  const quote = useResource(load, `${orderID}:${revision}:${payer}`)
   const [confirmed, setConfirmed] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -160,11 +164,11 @@ export function Payment({ order }) {
     if (!quote.data || submissionRef.current) return
     submissionRef.current = true; setBusy(true); setError('')
     try {
-      const result = await bookingRequest('/payment/createPayment', { orderID, paymentMethod: 'COD', revision: quote.data.revision, planReference: quote.data.planReference })
+      const result = await bookingRequest('/payment/createPayment', { orderID, paymentMethod: 'COD', revision: quote.data.revision, planReference: quote.data.planReference, ...(order.mapsAvailable ? { payer } : {}) })
       setConfirmed(result.order)
     } catch (error) {
       setError(error.message)
-      if (error.message.includes('delivery plan changed') || error.message.includes('service network changed')) quote.retry()
+      if (error.message.toLowerCase().includes('price') || error.message.includes('delivery plan changed') || error.message.includes('service network changed')) quote.retry()
     }
     finally { submissionRef.current = false; setBusy(false) }
   }
@@ -180,15 +184,14 @@ export function Payment({ order }) {
         <p>{quote.data.logistics.provider === 'demo' ? 'Synthetic estimated driving time' : 'Estimated driving time'} · {roadEstimate(quote.data.logistics.roadSeconds)}</p>
       </div>}
       {quote.data?.logistics && <PlannedRoute logistics={quote.data.logistics} />}
-      {quote.data && <dl className={s.bill}>
-        <div><dt>Base shipment</dt><dd>{formatINR(quote.data.baseMinor)}</dd></div>
-        <div><dt>Additional weight ({quote.data.billableKg} kg billed)</dt><dd>{formatINR(quote.data.weightMinor)}</dd></div>
-        <div><dt>Cash-on-delivery fee</dt><dd>{formatINR(quote.data.codMinor)}</dd></div>
-        <div className={s.total}><dt>Due on delivery</dt><dd>{formatINR(quote.data.amountMinor)}</dd></div>
-      </dl>}
-      <div className={`${ui.notice} ${ui.tight}`}><div className={ui.actions}><ShieldCheck size={19} aria-hidden /><strong>Cash on delivery</strong></div><p>This demo records cash-on-delivery status. No money is collected.</p></div>
+      {order.mapsAvailable && <Field name="payer" label="Who pays the shipping charge?"
+        value={payer} options={['sender', 'receiver'].map((value) => [value, payerText(value)])}
+        onChange={(event) => { setPayer(event.target.value); setError('') }} />}
+      <ParcelWeights price={quote.data} />
+      {quote.data && <PriceLines price={quote.data} />}
+      <div className={`${ui.notice} ${ui.tight}`}><div className={ui.actions}><ShieldCheck size={19} aria-hidden /><strong>Simulated cash collection</strong></div></div>
       <Notice type="error">{error}</Notice>
-      <Actions back={bookingPath('parcel', orderID)} submitId="submit-payment-btn" disabled={busy || !quote.data}>{busy ? 'Confirming…' : 'Confirm COD booking'}</Actions>
+      <Actions back={bookingPath('parcel', orderID)} submitId="submit-payment-btn" disabled={busy || !quote.data}>{busy ? 'Confirming…' : 'Confirm cash booking'}</Actions>
     </form>
   </Wizard>
 }

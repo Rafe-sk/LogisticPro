@@ -39,7 +39,7 @@ public class PasswordResetTest extends BaseTest {
         wait.until(ExpectedConditions.visibilityOfElementLocated(By.cssSelector("input[name='email']"))).sendKeys(TEST_EMAIL);
         driver.findElement(By.cssSelector("input[name='password']")).sendKeys(NEW_PASSWORD);
         driver.findElement(By.id("login-btn")).click();
-        wait.until(ExpectedConditions.urlContains("/home"));
-        Assert.assertTrue(driver.getCurrentUrl().contains("/home"), "Login after reset should redirect to /home");
+        wait.until(ExpectedConditions.urlContains("/dashboard"));
+        Assert.assertTrue(driver.getCurrentUrl().contains("/dashboard"), "Login after reset should redirect to /dashboard");
     }
 }
