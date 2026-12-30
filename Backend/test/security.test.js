@@ -14,6 +14,7 @@ const mailbox = process.env.RECOVERY_MAILBOX_DIR
 const port = Number(process.env.TEST_API_PORT || 8011)
 const origin = `http://127.0.0.1:${port}`
 const key = randomBytes(48).toString('hex')
+const ingressKey = randomBytes(32).toString('hex')
 const issuer = 'logisticpro-security-test'
 const audience = 'logisticpro-test-web'
 const password = randomUUID()
@@ -27,8 +28,8 @@ let orderID
 let addressId
 let trackingReference
 
-async function request(path, { method = 'GET', body, raw, cookie, requestOrigin, extraHeaders = {} } = {}) {
-    const headers = { ...extraHeaders }
+async function request(path, { method = 'GET', body, raw, cookie, requestOrigin, originHeader = ingressKey, extraHeaders = {} } = {}) {
+    const headers = { ...(originHeader === null ? {} : { 'x-origin-secret': originHeader }), ...extraHeaders }
     if (body !== undefined || raw !== undefined) headers['Content-Type'] ??= 'application/json'
     if (cookie) headers.Cookie = cookie
     if (requestOrigin) headers.Origin = requestOrigin
@@ -73,7 +74,7 @@ before(async () => {
         cwd: new URL('..', import.meta.url),
         env: {
             ...process.env, NODE_ENV: 'test', MONGODB_URI: mongoUri, PORT: String(port), HOST: '127.0.0.1',
-            JWT_SECRET: key, JWT_ISSUER: issuer, JWT_AUDIENCE: audience,
+            JWT_SECRET: key, JWT_ISSUER: issuer, JWT_AUDIENCE: audience, LOGISTICPRO_ORIGIN_SECRET: ingressKey,
             APP_ORIGIN: origin, RECOVERY_MODE: 'mailbox', TRUST_PROXY: '', MAPS_PROVIDER: 'disabled'
         },
         stdio: ['ignore', 'ignore', 'inherit']
@@ -83,7 +84,7 @@ before(async () => {
     for (let attempt = 0; attempt < 100; attempt++) {
         if (server.exitCode !== null) break
         try {
-            const health = await request('/healthz')
+            const health = await request('/healthz', { originHeader: null })
             started = health.status === 200 && health.data?.ready === true && health.data?.isolatedTest === true
             if (started) break
         } catch {
@@ -118,6 +119,27 @@ after(async () => {
         assert.deepEqual([code, signal], [0, null], 'Server should handle SIGTERM and drain')
     }
     await mongoose.disconnect()
+})
+
+test('ingress requires the proxy secret before normal parsing and route authorization', async () => {
+    for (const originHeader of [null, 'wrong', randomBytes(32).toString('hex'), ingressKey + ',' + ingressKey]) {
+        const rejected = await request('/user/login', {
+            method: 'POST', raw: 'not JSON', requestOrigin: origin, originHeader
+        })
+        assert.equal(rejected.status, 403)
+        assert.deepEqual(rejected.data, { message: 'Access denied' })
+        assert.equal(rejected.headers.get('cache-control'), 'no-store')
+    }
+    assert.equal((await request('/graphql', { originHeader: null })).status, 403)
+    assert.equal((await request('/user/session', { cookie: alice.cookie })).status, 200)
+    assert.equal((await request('/user/session')).status, 401)
+    assert.equal((await request('/user/login', {
+        method: 'POST', raw: 'not JSON', requestOrigin: 'https://other.example.test'
+    })).status, 403)
+    assert.equal((await request('/user/login', { method: 'POST', raw: 'not JSON' })).status, 400)
+    for (const originHeader of [null, 'wrong']) {
+        assert.equal((await request('/healthz', { originHeader })).status, 200)
+    }
 })
 
 test('private REST and GraphQL require a verified session', async () => {

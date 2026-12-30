@@ -10,6 +10,7 @@ import { once } from 'node:events'
 import { closeDB, connectDB, databaseReady } from './dbConnection.js'
 import { config } from './config.js'
 import { protectOrigin, requireAuth } from './middleware/auth.js'
+import { protectIngress } from './middleware/ingress.js'
 import { errorHandler, HttpError, jsonRequests } from './services/http.js'
 import { rateLimit } from './services/rateLimit.js'
 import { graphqlRequest, operationBudget } from './graphql/limits.js'
@@ -90,6 +91,7 @@ export async function start() {
             ...(config.testing ? { isolatedTest: true } : {})
         })
     })
+    app.use(protectIngress(config.originSecret))
     app.use(protectOrigin)
     app.use(cors({
         origin: (origin, callback) => callback(null, origin === config.origin),

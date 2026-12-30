@@ -10,6 +10,12 @@ for (const key of required) {
     if (!env[key]) invalidConfig(`Missing required configuration: ${key}`)
 }
 if (Buffer.byteLength(env.JWT_SECRET) < 32) invalidConfig('JWT_SECRET must be at least 32 bytes')
+const originSecret = env.LOGISTICPRO_ORIGIN_SECRET
+if (production && !originSecret) invalidConfig('Missing required configuration: LOGISTICPRO_ORIGIN_SECRET')
+if (originSecret && (!/^[A-Za-z0-9_-]{32,256}$/.test(originSecret) || originSecret === env.JWT_SECRET)) {
+    invalidConfig('LOGISTICPRO_ORIGIN_SECRET must be a separate 32–256 character header-safe value')
+}
+
 
 if (testing && !/^mongodb:\/\/(127\.0\.0\.1|localhost):[0-9]+\/logisticpro_test_[a-z0-9_]+$/.test(env.MONGODB_URI)) {
     invalidConfig('Test mode requires an isolated loopback database named logisticpro_test_*')
@@ -49,7 +55,7 @@ if (!['disabled', 'demo', 'geoapify'].includes(mapsProvider) ||
 
 export const config = {
     mapsProvider, geoapifyKey: env.GEOAPIFY_API_KEY,
-    production, testing, origin: origin.origin, recoveryMode,
+    production, testing, origin: origin.origin, originSecret, recoveryMode,
     mailboxDir: env.RECOVERY_MAILBOX_DIR,
     resendKey: env.RESEND_API_KEY,
     recoveryFrom: env.RECOVERY_FROM,
