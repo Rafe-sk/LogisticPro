@@ -55,6 +55,7 @@ Set the values in the service’s **Environment** settings, or supply the initia
 | `MONGODB_URI` | Atlas URI from step 2 for the dedicated database. The cluster must support MongoDB transactions. |
 | `APP_ORIGIN` | Exact canonical frontend origin, for example `https://staging.example.com`. Use the actual hostname and omit the trailing slash, path and query. |
 | `JWT_SECRET` | Fresh random value of at least 32 bytes. Generate one per environment with `openssl rand -hex 32` and store it in Render. |
+| `LOGISTICPRO_ORIGIN_SECRET` | A separate high-entropy random value that exactly matches the server-side Vercel setting. Production startup rejects a missing or invalid value. |
 | `JWT_ISSUER` | Environment-specific label, such as `logisticpro-staging`. |
 | `JWT_AUDIENCE` | Environment-specific client label, such as `logisticpro-staging-web`. |
 | `MAPS_PROVIDER`, `GEOAPIFY_API_KEY` | Use `geoapify` and a private Geoapify Free-plan key. Production requires these settings. |
@@ -72,21 +73,32 @@ After approval, configure the free Geoapify project and enter the staging servic
 Set the optional `VITE_GEOAPIFY_TILE_KEY` to an origin-restricted Geoapify browser key for the tile layer. Store the private geocoding and routing key only in Render. Rebuild the frontend after changing the browser key.
 
 1. Import the approved GitHub repository and configure **Root Directory** as `Frontend`. Use the Vite preset and select **Node.js 24.x** in Build and Deployment settings. Ensure the initial environment is restricted to the approved staging audience.
-2. The [programmatic Vercel configuration](../Frontend/vercel.js) sets `npm ci` with the Cypress desktop download disabled, `npm run build`, and `dist`. Configure the upstream variable in the next step before deploying. A missing or malformed value fails configuration evaluation.
-3. Keep production and preview variables scoped to their intended deployments. Point preview builds at a dedicated staging API configured for the exact stable staging origin. Arbitrary per-commit preview hostnames are outside that origin configuration. [Vercel programmatic configuration](https://vercel.com/docs/project-configuration/vercel-ts), [Vercel Node.js versions](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), [Vercel deployment protection](https://vercel.com/docs/deployment-protection)
+2. The [static Vercel configuration](../Frontend/vercel.json) sets `npm ci` with the Cypress desktop download disabled, `npm run build`, and `dist`. It forwards the API to `https://logisticpro-api.onrender.com`.
+3. Keep **All Deployments** protection enabled. Use the approved stable preview alias as the canonical origin when validating this staging setup. Arbitrary per-commit preview hostnames are outside that origin configuration. [Vercel static configuration](https://vercel.com/docs/project-configuration/vercel-json), [Vercel Node.js versions](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), [Vercel deployment protection](https://vercel.com/docs/deployment-protection)
 
 ## 7. Configure the API proxy and final domain
 
-1. In **Vercel Project Settings → Environment Variables**, add **`LOGISTICPRO_API_ORIGIN`** to the environment being deployed. Paste the actual Render service’s HTTPS origin from step 5. For a service with a custom backend hostname, use its verified HTTPS origin. Omit the trailing slash, any credentials and any path such as `/api`. This is a build-time server routing variable. Use the exact name without a `VITE_` prefix.
-2. Attach the intended frontend domain in Vercel and verify HTTPS. In **Render → Environment**, set **`APP_ORIGIN`** to that exact frontend origin. Use one canonical browser hostname and redirect other frontend aliases to it. Redeploy Render after changing its environment, and redeploy Vercel whenever the upstream variable changes.
-3. Vercel first matches `/api/:path*` and rewrites it to the same path at Render with `/api` removed. The SPA fallback follows the API rewrite. Existing static assets are served by the filesystem. Keep the external rewrite in place for API response statuses, including errors. The configuration opts out of Vercel caching for API rewrites and sets `Cache-Control: no-store`, which Express also emits.
-4. Verify that the proxy preserves the originating browser’s `Origin`, `Sec-Fetch-Site` and `Cookie` request headers, and backend `Set-Cookie`, status and cache-control responses. Avoid request or response transforms that replace those headers. Keep cache overrides for other rules away from `/api`. [Vercel external rewrites and caching](https://vercel.com/docs/routing/rewrites), [Vercel project routing](https://vercel.com/docs/project-configuration/vercel-json#rewrites)
+1. Generate one fresh ingress secret using `openssl rand -hex 32` in a private terminal or a password manager. Use a different value from `JWT_SECRET`. Store it only in the hosted secret settings. Keep it out of source files, logs, frontend environment files and all `VITE_` variables.
+2. In **Vercel → Project Settings → Environment Variables**, add `LOGISTICPRO_ORIGIN_SECRET` with that value in **Preview** for this branch. Add it to **Production** only when you intend that environment to use this same Render service. In **Render → logisticpro-api → Environment**, set the same `LOGISTICPRO_ORIGIN_SECRET`. Confirm `NODE_ENV=production` and set `APP_ORIGIN` to the exact canonical HTTPS frontend origin for this test, with no trailing slash, path or query.
+3. After release approval, deploy the approved backend revision to Render. Check the public `GET /healthz` returns 200 with `{"ready":true}`. Then confirm a direct API request without the secret returns 403. This request needs no real credentials.
+
+   ```sh
+   curl -i https://logisticpro-api.onrender.com/healthz
+   curl -i https://logisticpro-api.onrender.com/user/session
+   ```
+
+4. Deploy the approved frontend revision to Vercel Preview so the static routes and scoped environment are active. Use a browser authorized by **All Deployments** protection on the canonical origin. With no application session, visit `/api/user/session`. The API should return its JSON 401, which verifies the request passed ingress. A JSON 403 with `Access denied` indicates the ingress setting or transform needs checking. Check `/api/healthz` separately and confirm API responses include `Cache-Control: no-store`.
+5. Sign in with an approved fictional account and refresh a deep link. Verify `/api/user/session` is 200, a GraphQL query and a permitted write work, and static assets and SPA routes load. Confirm the proxy preserves `Origin`, `Sec-Fetch-Site`, `Cookie`, `Set-Cookie`, API status codes and cache policy. Keep the proxy secret out of browser network requests and responses.
+
+Vercel overwrites the upstream `x-origin-secret` request header from its server-side environment before forwarding `/api` to Render. The API route disables external rewrite caching. Existing assets are served first by the filesystem rule for non-API paths, followed by the SPA fallback. The backend checks ingress before origin, session and route processing. Local development and tests can leave the setting empty for a direct local API. [Vercel origin protection](https://vercel.com/docs/routing/rewrites#restricting-your-origin-to-vercel-traffic), [Vercel route transforms](https://vercel.com/docs/project-configuration/vercel-json#routes)
+
+Coordinate rotation across the two services. The application accepts a single ingress secret, so schedule a short maintenance window if needed to redeploy both with the replacement value.
 
 ### Review the trusted proxy boundary
 
 Express uses the peer address by default. Behind Vercel and Render, that can cause multiple visitors to share an API rate limit. Before enabling wider access, review which ingress points can reach Render, which proxies overwrite forwarded headers and how the chain identifies the originating client. If appropriate, set `TRUST_PROXY` to the verified proxy IP addresses or CIDRs understood by Express. Check both the expected proxied path and any reachable direct-origin path. Avoid unconditional forwarding trust and fixed hop assumptions when paths differ.
 
-A Vercel staging gate alone only protects Vercel traffic. Before inviting testers, protect the Render API against direct ingress as part of a reviewed staging design. Use an appropriate hosting access control or a verified origin restriction that preserves the application’s session and CSRF checks. Use narrowly scoped access for the platform health probe. The request Origin check and CORS control browsers and do not substitute for an ingress gate. [Express behind proxies](https://expressjs.com/guide/behind-proxies/), [Vercel origin protection](https://vercel.com/docs/routing/rewrites#restricting-your-origin-to-vercel-traffic)
+The ingress secret protects the Render API while Vercel deployment protection gates the frontend. Only the readiness endpoint is public at Render. Keep browser origin and CORS checks enabled alongside ingress. [Express behind proxies](https://expressjs.com/guide/behind-proxies/), [Vercel origin protection](https://vercel.com/docs/routing/rewrites#restricting-your-origin-to-vercel-traffic)
 
 ## 8. Verify production authentication and cookies
 

@@ -31,7 +31,7 @@ export default [
     },
   },
   {
-    files: ['*.config.js', 'vercel.js'],
+    files: ['*.config.js', 'test/**/*.js'],
     languageOptions: { globals: globals.node },
   },
   {

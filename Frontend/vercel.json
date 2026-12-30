@@ -1,31 +1,28 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "installCommand": "CYPRESS_INSTALL_BINARY=0 npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "headers": [
+  "routes": [
     {
-      "source": "/api/:path*",
-      "headers": [
+      "src": "^/api(?:/(.*))?$",
+      "dest": "https://logisticpro-api.onrender.com/$1",
+      "headers": {
+        "Cache-Control": "no-store",
+        "x-vercel-enable-rewrite-caching": "0"
+      },
+      "transforms": [
         {
-          "key": "Cache-Control",
-          "value": "no-store"
-        },
-        {
-          "key": "x-vercel-enable-rewrite-caching",
-          "value": "0"
+          "type": "request.headers",
+          "op": "set",
+          "target": { "key": "x-origin-secret" },
+          "args": "$LOGISTICPRO_ORIGIN_SECRET",
+          "env": ["LOGISTICPRO_ORIGIN_SECRET"]
         }
       ]
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/api/:path*",
-      "destination": "https://backend-pending.invalid/:path*"
     },
-    {
-      "source": "/:path*",
-      "destination": "/index.html"
-    }
+    { "handle": "filesystem" },
+    { "src": "^/.*$", "dest": "/index.html" }
   ]
 }
