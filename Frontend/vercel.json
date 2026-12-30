@@ -4,25 +4,13 @@
   "installCommand": "CYPRESS_INSTALL_BINARY=0 npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "skipMiddlewareRequestBody": true,
+  "proxy": {
+    "entrypoint": "proxy.js",
+    "matcher": "/api/:path*"
+  },
   "routes": [
-    {
-      "src": "^/api(?:/(.*))?$",
-      "dest": "https://logisticpro-api.onrender.com/$1",
-      "headers": {
-        "Cache-Control": "no-store",
-        "x-vercel-enable-rewrite-caching": "0"
-      },
-      "transforms": [
-        {
-          "type": "request.headers",
-          "op": "set",
-          "target": { "key": "x-origin-secret" },
-          "args": "$LOGISTICPRO_ORIGIN_SECRET",
-          "env": ["LOGISTICPRO_ORIGIN_SECRET"]
-        }
-      ]
-    },
     { "handle": "filesystem" },
-    { "src": "^/.*$", "dest": "/index.html" }
+    { "src": "^/(?!api(?:/|$)).*$", "dest": "/index.html" }
   ]
 }
