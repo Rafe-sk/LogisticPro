@@ -61,7 +61,7 @@ Choose `MAPS_PROVIDER=demo` and a seeded isolated replica set for synthetic rout
 
 ## Testing and repository structure
 
-The latest isolated local verification passed 31 backend tests, 2 frontend unit tests, 23 Cypress tests, 7 Selenium tests and 16 JMeter samples. Frontend ESLint and the production build passed. GitHub Actions runs the frontend and backend checks. See the [testing guide](docs/testing.md) for reproducible commands and coverage.
+Automated regression checks passed locally, including backend, frontend unit, Cypress, Selenium and JMeter smoke coverage. Frontend ESLint and the production build passed. The final hosted deployment was also checked. GitHub Actions runs the frontend and backend checks. See the [testing guide](docs/testing.md) for reproducible commands and coverage.
 
 | Directory | Contents |
 | --- | --- |
@@ -72,7 +72,7 @@ The latest isolated local verification passed 31 backend tests, 2 frontend unit 
 
 ## Deployment
 
-The documented setup uses a Vercel frontend, a Render API and a transaction-capable MongoDB Atlas database. The browser calls the API through a same-origin rewrite. Hosted verification still requires a restricted staging environment, configured Geoapify coverage, and checks for sessions, redirects, PDF tracking links and readiness. See the [deployment guide](docs/deployment.md).
+The hosted setup uses a Vercel frontend, Render API and transaction-capable MongoDB Atlas database. Browser API calls stay on the same origin and pass through Vercel Routing Middleware, which adds a server-side ingress secret before forwarding requests to Render. Render rejects direct API access without that secret. Vercel deployment protection gates hosted deployments. EmailJS can deliver staff invitations and password recovery from the backend when configured. See the [deployment guide](docs/deployment.md) for environment settings and operational checks.
 
 ## Application gallery
 
