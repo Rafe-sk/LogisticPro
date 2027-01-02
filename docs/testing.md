@@ -56,7 +56,7 @@ Verify `curl --fail "$TEST_FRONTEND_URL/api/healthz"` returns `ready: true` and 
 | Suite | Command from repository root |
 | --- | --- |
 | Backend regression | `npm --prefix Backend test` |
-| Frontend unit tests | `node --test Frontend/test/pricingUnits.test.js` |
+| Frontend unit tests | `node --test Frontend/test/*.test.js` |
 | Cypress | `npm --prefix Frontend run cypress:run` |
 | Cypress booking only | `npm --prefix Frontend run cypress:run -- --spec cypress/e2e/create_order.cy.js` |
 | Selenium | `mvn -B -f selenium-tests/pom.xml test` |
