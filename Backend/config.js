@@ -39,11 +39,23 @@ if (testing && (!['127.0.0.1', 'localhost'].includes(origin.hostname) ||
     invalidConfig('Test mode requires a loopback API bind and frontend origin')
 }
 const recoveryMode = env.RECOVERY_MODE || 'disabled'
-if (!['disabled', 'mailbox', 'resend'].includes(recoveryMode) ||
-    (production && recoveryMode === 'mailbox') || (testing && recoveryMode === 'resend') ||
+if (!['disabled', 'mailbox', 'resend', 'emailjs'].includes(recoveryMode) ||
+    (production && recoveryMode === 'mailbox') || (testing && ['resend', 'emailjs'].includes(recoveryMode)) ||
     (recoveryMode === 'mailbox' && !env.RECOVERY_MAILBOX_DIR) ||
     (recoveryMode === 'resend' && (!env.RESEND_API_KEY || !env.RECOVERY_FROM))) {
     invalidConfig('Invalid recovery configuration')
+}
+let emailjs
+if (recoveryMode === 'emailjs') {
+    const variables = {
+        serviceId: 'EMAILJS_SERVICE_ID', inviteTemplateId: 'EMAILJS_INVITE_TEMPLATE_ID',
+        recoveryTemplateId: 'EMAILJS_RECOVERY_TEMPLATE_ID', publicKey: 'EMAILJS_PUBLIC_KEY', privateKey: 'EMAILJS_PRIVATE_KEY'
+    }
+    emailjs = Object.fromEntries(Object.entries(variables).map(([key, name]) => {
+        const value = env[name]?.trim()
+        if (!value) invalidConfig(`Missing required configuration: ${name}`)
+        return [key, value]
+    }))
 }
 
 const mapsProvider = env.MAPS_PROVIDER || 'disabled'
@@ -57,7 +69,7 @@ export const config = {
     mapsProvider, geoapifyKey: env.GEOAPIFY_API_KEY,
     production, testing, origin: origin.origin, originSecret, recoveryMode,
     mailboxDir: env.RECOVERY_MAILBOX_DIR,
-    resendKey: env.RESEND_API_KEY,
+    emailjs, resendKey: env.RESEND_API_KEY,
     recoveryFrom: env.RECOVERY_FROM,
     mongoUri: env.MONGODB_URI,
     secret: new TextEncoder().encode(env.JWT_SECRET),

@@ -15,6 +15,7 @@
   "dependencies": {
     "@apollo/server": "^6.0.1",
     "@as-integrations/express5": "^2.0.0",
+    "@emailjs/nodejs": "5.0.2",
     "bcryptjs": "^3.0.0",
     "cors": "^2.8.5",
     "express": "^5.0.0",

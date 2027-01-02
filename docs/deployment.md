@@ -59,7 +59,7 @@ Set the values in the service’s **Environment** settings, or supply the initia
 | `JWT_ISSUER` | Environment-specific label, such as `logisticpro-staging`. |
 | `JWT_AUDIENCE` | Environment-specific client label, such as `logisticpro-staging-web`. |
 | `MAPS_PROVIDER`, `GEOAPIFY_API_KEY` | Use `geoapify` and a private Geoapify Free-plan key. Production requires these settings. |
-| `RECOVERY_MODE` | Start with `disabled` for a health-only bootstrap. Use `resend`, `RESEND_API_KEY` and verified `RECOVERY_FROM` to enable staff onboarding and password recovery in staging. |
+| `RECOVERY_MODE` | Defaults to `disabled` for health-only bootstrap. Use `resend` with `RESEND_API_KEY` and a verified `RECOVERY_FROM`, or configure `emailjs` as described below. Reserve `mailbox` for local development and automated tests. |
 | `TRUST_PROXY` | Leave unset until the complete ingress chain and header normalization are verified. |
 
 If the frontend hostname is pending, use a controlled staging domain you intend to attach in step 7. When no staging hostname is available yet, `https://frontend-pending.invalid` allows a health-only bootstrap. Replace it with the real origin before sign-in or customer testing. A provisional origin value is configuration, so restrict staging ingress separately.
@@ -67,6 +67,14 @@ If the frontend hostname is pending, use a controlled staging domain you intend 
 After network access is configured, manually deploy the approved revision. Verify that the assigned Render HTTPS URL serves `GET /healthz` with HTTP 200 and `{"ready":true}`. Use the service dashboard and sanitized logs to diagnose missing configuration, SRV/TLS, database access or index failures. Production health has no `isolatedTest` marker. [Render Node version](https://render.com/docs/node-version)
 
 After approval, configure the free Geoapify project and enter the staging service coverage and lane records. See the [Geoapify configuration guide](demo.md#geoapify-free-plan-setup) and [database reference](database.md). The API checks the MongoDB topology and executes a transaction probe before accepting hybrid traffic.
+
+### Enable EmailJS on Render
+
+1. In EmailJS, use the connected Gmail service, set API access to **Server-side**, and keep private key authentication required. Set both templates’ **To Email** field to `{{email}}`. The invitation template uses `{{name}}`, `{{role}}`, and `{{activation_link}}`. The recovery template uses `{{reset_link}}`. Use escaped template variables and avoid link tracking or URL rewriting for these links. [Official EmailJS Node.js setup](https://www.emailjs.com/docs/examples/nodejs/), [EmailJS template variables](https://www.emailjs.com/docs/user-guide/dynamic-variables-templates/)
+2. After approval, open **Render → logisticpro-api → Environment**. In one update, set `RECOVERY_MODE=emailjs`, `EMAILJS_SERVICE_ID`, `EMAILJS_INVITE_TEMPLATE_ID`, `EMAILJS_RECOVERY_TEMPLATE_ID`, `EMAILJS_PUBLIC_KEY`, and `EMAILJS_PRIVATE_KEY` using the configured service and template IDs and the account keys. Keep all five settings on Render. Confirm `APP_ORIGIN` is the canonical HTTPS frontend origin with no trailing slash. The Blueprint leaves the provider settings dashboard-managed.
+3. Manually deploy the approved backend revision to Render and check `/healthz`. From the protected frontend, invite a fictional staff account to a controlled mailbox and request a password reset for a separate controlled account. Confirm each message uses the right template and leads to the canonical frontend, where its link works once within 15 minutes. The frontend requires no redeploy for this provider change.
+
+EmailJS and the Gmail sender handle messages containing sensitive activation and reset links. Restrict access to the EmailJS and Gmail accounts and review message retention. The backend reports generic delivery failures and never retries automatically. After five seconds the app treats the send as failed and invalidates the pending token. The SDK cannot cancel an in-flight send, so a delayed email can arrive with an unusable link. In that case, request a fresh reset or use the admin reinvite action.
 
 ## 6. Create the Vercel frontend project
 

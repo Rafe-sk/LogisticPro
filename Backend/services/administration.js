@@ -13,7 +13,7 @@ import { activeCoverage, assignmentHub, hubAction, hubHandoverView, wakeDispatch
 import { HttpError } from './http.js'
 import { normalizeState, validPoint } from './maps.js'
 import { activeOrder, operation, record, settingsView } from './operations.js'
-import { hash, sendRecoveryMail } from './recoveryMail.js'
+import { hash, sendStaffInvitation } from './recoveryMail.js'
 import { booleanValue, emailAddress, fields, objectId, oneOf, pagination, postalCode, text } from './validation.js'
 
 const statuses = ['active', 'inactive', 'suspended']
@@ -115,7 +115,7 @@ export async function createStaff(principal, input) {
         return created
     })
     try {
-        await sendRecoveryMail(user.email, token)
+        await sendStaffInvitation(user, token)
         return { user: userView(user), invitationSent: true }
     } catch {
         await User.updateOne({ _id: user._id, recoveryTokenHash }, { $unset: { recoveryTokenHash: '', recoveryExpiresAt: '' } })
@@ -138,7 +138,7 @@ export async function reinviteStaff(principal, id) {
         return user
     })
     try {
-        await sendRecoveryMail(target.email, token)
+        await sendStaffInvitation(target, token)
         return { invitationSent: true }
     } catch {
         await User.updateOne({ _id: id, recoveryTokenHash }, { $unset: { recoveryTokenHash: '', recoveryExpiresAt: '' } })
